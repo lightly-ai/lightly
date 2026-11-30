@@ -31,9 +31,10 @@ make html
 ## Deploy the Docs
 
 The docs are built and published by an internal release workflow run by the Lightly
-team. That workflow runs `make install-docs`, then installs the packages that some
-tutorials need but that aren't in the docs requirements: `detectron2` and
-`albumentationsx`.
+team. That workflow runs `make install-uv` and `make install-pinned-extras`, which
+install the same packages as `make install-docs` plus the `dev` group. It then installs
+the packages that some tutorials need but that aren't in the docs requirements:
+`detectron2` and `albumentationsx`.
 
 If you add a tutorial that imports a package outside `make install-docs`, list it here
 and tell a maintainer, so the release workflow installs it too. Otherwise the next
