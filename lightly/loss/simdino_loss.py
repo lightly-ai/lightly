@@ -31,8 +31,12 @@ class SimDINOLoss(Module):
 
     Attributes:
         eps:
-            Distortion epsilon of the coding rate. The reference implementation uses
-            0.5.
+            Distortion epsilon of the coding rate. 0.5 is the default of the
+            reference implementation. The paper recipe sets eps=0.05 on 8 GPUs
+            without sharing the covariance between them (reduce_cov=0). The
+            reference code then scales eps by the number of processes, so the
+            recipe corresponds to eps=0.4 on the local batch here, or to eps=0.05
+            with gather_distributed=True.
         compression_coeff:
             Weight of the compression term.
         gather_distributed:
@@ -89,11 +93,13 @@ class SimDINOLoss(Module):
         Args:
             teacher_out:
                 List of tensors with shape (batch_size, dim) containing the
-                L2-normalized teacher head outputs of the global views.
+                teacher head outputs of the global views. They are L2-normalized
+                before the loss is computed.
             student_out:
                 List of tensors with shape (batch_size, dim) containing the
-                L2-normalized student head outputs of all views. The global views
-                must come first, in the same order as in teacher_out.
+                student head outputs of all views. They are L2-normalized before
+                the loss is computed. The global views must come first, in the
+                same order as in teacher_out.
 
         Returns:
             The SimDINO loss.
@@ -118,14 +124,14 @@ class SimDINOLoss(Module):
                 f"and {num_student_views} student view(s)."
             )
 
-        teacher = torch.stack(teacher_out)
-        student = torch.stack(student_out)
+        teacher = F.normalize(torch.stack(teacher_out), dim=-1)
+        student = F.normalize(torch.stack(student_out), dim=-1)
 
         # Compression: mean cosine similarity over the batch for every
         # (teacher view, student view) pair, skipping a view with itself.
-        similarity = F.cosine_similarity(
-            teacher.unsqueeze(1), student.unsqueeze(0), dim=-1
-        ).mean(dim=-1)
+        similarity = (
+            (teacher.unsqueeze(1) * student.unsqueeze(0)).sum(dim=-1).mean(dim=-1)
+        )
         similarity = similarity * (
             1 - torch.eye(*similarity.shape, device=similarity.device)
         )

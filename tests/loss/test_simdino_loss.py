@@ -39,18 +39,33 @@ class TestSimDINOLoss:
         """Match the loss and gradients of the objective from the reference code."""
         torch.manual_seed(0)
         teacher = F.normalize(torch.randn(2, 8, 6, dtype=torch.float64), dim=-1)
-        student = F.normalize(
-            torch.randn(2 + num_local_views, 8, 6, dtype=torch.float64), dim=-1
-        ).requires_grad_()
+        # The gradients are taken before the normalization, as in training where
+        # the projection head normalizes its outputs.
+        features = torch.randn(
+            2 + num_local_views, 8, 6, dtype=torch.float64, requires_grad=True
+        )
+        student = F.normalize(features, dim=-1)
         loss_fn = SimDINOLoss(eps=eps, compression_coeff=compression_coeff)
 
         loss = loss_fn(list(teacher.unbind()), list(student.unbind()))
         expected = _reference_loss(teacher, student, eps, compression_coeff)
 
         torch.testing.assert_close(loss, expected)
-        (gradient,) = torch.autograd.grad(loss, student, retain_graph=True)
-        (expected_gradient,) = torch.autograd.grad(expected, student)
+        (gradient,) = torch.autograd.grad(loss, features, retain_graph=True)
+        (expected_gradient,) = torch.autograd.grad(expected, features)
         torch.testing.assert_close(gradient, expected_gradient)
+
+    def test_unnormalized_inputs(self) -> None:
+        """The loss normalizes its inputs, so their scale must not matter."""
+        torch.manual_seed(0)
+        teacher = [F.normalize(torch.randn(8, 6), dim=-1) for _ in range(2)]
+        student = [F.normalize(torch.randn(8, 6), dim=-1) for _ in range(4)]
+        loss_fn = SimDINOLoss()
+
+        torch.testing.assert_close(
+            loss_fn([10 * view for view in teacher], [10 * view for view in student]),
+            loss_fn(teacher, student),
+        )
 
     def test_prefers_diverse_embeddings(self) -> None:
         """With matching views, spread out embeddings must have a lower loss."""
