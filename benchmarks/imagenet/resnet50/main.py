@@ -70,7 +70,10 @@ parser.add_argument("--knn-t", type=float, default=0.1)
 parser.add_argument("--skip-linear-eval", action="store_true")
 parser.add_argument("--skip-finetune-eval", action="store_true")
 parser.add_argument("--float32-matmul-precision", type=str, default="high")
-parser.add_argument("--strategy", default="ddp_find_unused_parameters_true")
+parser.add_argument(
+    "--strategy",
+    help="Override the Lightning strategy for both pretraining and evaluation.",
+)
 parser.add_argument("--seed", type=int, default=None)
 
 METHODS = {
@@ -111,7 +114,7 @@ def main(
     ckpt_path: Union[Path, None],
     resume: bool,
     float32_matmul_precision: str,
-    strategy: str,
+    strategy: str | None,
     seed: int | None = None,
 ) -> None:
     print_rank_zero(f"Args: {locals()}")
@@ -123,6 +126,7 @@ def main(
     torch.set_float32_matmul_precision(float32_matmul_precision)
 
     method_names = methods or METHODS.keys()
+    eval_strategy = "ddp_find_unused_parameters_true" if strategy is None else strategy
 
     for method in method_names:
         method_ckpt_path = ckpt_path
@@ -188,7 +192,11 @@ def main(
                 precision=precision,
                 ckpt_path=method_ckpt_path,
                 logger_version=logger_version,
-                strategy=strategy,
+                strategy=(
+                    "ddp_find_unused_parameters_false"
+                    if strategy is None and method in ("simclr", "dcl", "dclw")
+                    else eval_strategy
+                ),
                 run_online_knn_eval=run_online_knn_eval,
             )
         eval_metrics: Dict[str, Dict[str, float]] = dict()
@@ -205,7 +213,7 @@ def main(
                 num_workers=num_workers,
                 accelerator=accelerator,
                 devices=devices,
-                strategy=strategy,
+                strategy=eval_strategy,
                 knn_k=knn_k,
                 knn_t=knn_t,
             )
@@ -223,7 +231,7 @@ def main(
                 num_workers=num_workers,
                 accelerator=accelerator,
                 devices=devices,
-                strategy=strategy,
+                strategy=eval_strategy,
                 precision=precision,
             )
 
@@ -240,7 +248,7 @@ def main(
                 num_workers=num_workers,
                 accelerator=accelerator,
                 devices=devices,
-                strategy=strategy,
+                strategy=eval_strategy,
                 precision=precision,
             )
 
