@@ -1,9 +1,10 @@
 # Documentation Guide
 All the commands in here are assumed to be run from within the `docs` directory.
 ## Prerequisites
-Install the development dependencies. They include everything needed to build the docs:
+Install the package with everything needed to build the docs. The docs tools need
+Python 3.9 or newer, so this target uses Python 3.12:
 ```bash
-(cd .. && make install-dev)
+(cd .. && make install-docs)
 ```
 
 Maintainers will additionally require an installation including `detectron2` for the release, however it is not necessary for contributors. This isn't handled in requirements because the version you'll need depends on your GPU/hardware. For installing `detectron2`, follow the [instructions](https://detectron2.readthedocs.io/en/latest/tutorials/install.html).
@@ -29,8 +30,12 @@ make html
 
 ## Deploy the Docs
 
-Only Lightly core team members will have access to deploy new docs. 
+The docs are built and published by an internal release workflow run by the Lightly
+team. That workflow runs `make install-uv` and `make install-pinned-extras`, which
+install the same packages as `make install-docs` plus the `dev` group. It then installs
+the packages that some tutorials need but that aren't in the docs requirements:
+`detectron2` and `albumentationsx`.
 
-1. Open a terminal and go to the `docs/` folder. 
-1. If not done yet, authenticate your account using `gcloud auth login`
-1. Deploy to app engine using `gcloud app deploy app.yaml`
+If you add a tutorial that imports a package outside `make install-docs`, list it here
+and tell a maintainer, so the release workflow installs it too. Otherwise the next
+docs release fails at `make html`.
