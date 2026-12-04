@@ -11,9 +11,10 @@ class AmplitudeRescaleTransform:
     """Implementation of amplitude rescaling transformation.
 
     This transform rescales the amplitude of the Fourier spectrum (`freq_image`) of an
-    image and returns the rescaled spectrum. The phase is left unchanged. Each spatial
-    frequency is scaled by its own factor, sampled from a uniform distribution. The
-    same factors are used for all channels.
+    image and returns the rescaled spectrum. Each spatial frequency is scaled by its own
+    factor, sampled from a uniform distribution. The same factors are used for all
+    channels. The phase is left unchanged as long as the factors are positive. Negative
+    factors shift the phase by pi.
 
     Attributes:
         dist:
@@ -27,7 +28,8 @@ class AmplitudeRescaleTransform:
         Args:
             range:
                 Tuple `(low, high)` with the lower and upper bound of the uniform
-                distribution from which the scaling factors are sampled.
+                distribution from which the scaling factors are sampled. Both bounds
+                should be positive to keep the phase unchanged.
         """
         self.dist = Uniform(range[0], range[1])
 
