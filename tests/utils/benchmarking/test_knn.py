@@ -168,3 +168,29 @@ def test_knn__stable_weights_preserve_all_negative_similarities() -> None:
     )
 
     assert pred_labels.tolist() == [[1, 0]]
+
+
+def test_knn__knn_k_larger_than_feature_bank() -> None:
+    # The default knn_k is 200, which can exceed the size of a small feature bank.
+    feature_bank = F.normalize(
+        torch.tensor([[1.0, 0.0], [0.0, 1.0], [-1.0, 0.0]]), dim=1
+    ).t()
+    feature_labels = torch.tensor([0, 1, 2])
+    feature = F.normalize(torch.tensor([[1.0, 0.1]]), dim=1)
+
+    pred_labels = knn.knn_predict(
+        feature=feature,
+        feature_bank=feature_bank,
+        feature_labels=feature_labels,
+        num_classes=3,
+        knn_k=200,
+    )
+    expected = knn.knn_predict(
+        feature=feature,
+        feature_bank=feature_bank,
+        feature_labels=feature_labels,
+        num_classes=3,
+        knn_k=3,
+    )
+
+    assert pred_labels.tolist() == expected.tolist()
