@@ -115,6 +115,22 @@ class TestLightlySubset(TestLightlyDataset):
         with PILImageModule.open(tmp_path / "some" / "10") as image:
             assert image.tobytes() == base_dataset[10][0].tobytes()
 
+    def test_lightly_subset_dump__caller_reorders_filenames(
+        self, tmp_path: Path
+    ) -> None:
+        base_dataset = LightlyDataset.from_torch_dataset(
+            torchvision.datasets.FakeData(size=12, image_size=(3, 8, 8))
+        )
+        filenames = ["5", "10", "2"]
+        subset = LightlySubset(base_dataset=base_dataset, filenames_subset=filenames)
+        filenames.reverse()
+
+        subset.dump(output_dir=str(tmp_path))
+        assert sorted(os.listdir(tmp_path)) == ["10", "2", "5"]
+        for index in [2, 5, 10]:
+            with PILImageModule.open(tmp_path / str(index)) as image:
+                assert image.tobytes() == base_dataset[index][0].tobytes()
+
     def test_lightly_subset_dump__custom_index_to_filename(
         self, tmp_path: Path
     ) -> None:

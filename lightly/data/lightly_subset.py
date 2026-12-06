@@ -14,7 +14,9 @@ class LightlySubset(LightlyDataset):  # type: ignore
                 List of filenames to be included in the subset.
         """
         self.base_dataset = base_dataset
-        self.filenames_subset = filenames_subset
+        # Copy the list, so reordering the caller's list later cannot break the
+        # filename-to-index mapping built below.
+        self.filenames_subset = list(filenames_subset)
 
         # Create a dictionary mapping filenames to their indices in the base dataset
         dict_base_dataset_filename_index: Dict[str, int] = {}
