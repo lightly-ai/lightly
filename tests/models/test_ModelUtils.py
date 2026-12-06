@@ -986,6 +986,22 @@ def test_update_drop_path_rate__linear() -> None:
         assert drop_path.drop_prob == 0.1
 
 
+def test_update_drop_path_rate__linear_intermediate_blocks() -> None:
+    pytest.importorskip("timm.models.vision_transformer")
+    from timm.layers import DropPath
+    from timm.models.vision_transformer import VisionTransformer
+
+    model = VisionTransformer(drop_path_rate=0, depth=4)
+    utils.update_drop_path_rate(model=model, drop_path_rate=0.3, mode="linear")
+
+    # The drop path rate increases linearly from 0 to 0.3 over the blocks.
+    for block_index, expected_prob in [(1, 0.1), (2, 0.2), (3, 0.3)]:
+        block = model.blocks[block_index]
+        for drop_path in [block.drop_path1, block.drop_path2]:
+            assert isinstance(drop_path, DropPath)
+            assert drop_path.drop_prob == pytest.approx(expected_prob)
+
+
 def test_update_drop_path_rate__unknown_mode() -> None:
     pytest.importorskip("timm.models.vision_transformer")
     from timm.models.vision_transformer import VisionTransformer
