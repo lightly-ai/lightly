@@ -229,7 +229,13 @@ class LightlyDataset:
 
         # dump images
         for i, filename in indices_and_filenames:
-            _dump_image(self.dataset, output_dir, filename, i, fmt=format)
+            self._dump_image_at_index(output_dir, filename, i, fmt=format)
+
+    def _dump_image_at_index(
+        self, output_dir: str, filename: str, index: int, fmt: Optional[str]
+    ) -> None:
+        """Saves the image at index to the output directory as filename."""
+        _dump_image(self.dataset, output_dir, filename, index, fmt=fmt)
 
     def get_filepath_from_filename(self, filename: str, image: Image = None):
         """Returns the filepath given the filename of the image

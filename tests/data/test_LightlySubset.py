@@ -114,3 +114,36 @@ class TestLightlySubset(TestLightlyDataset):
         assert os.listdir(tmp_path / "some") == ["10"]
         with PILImageModule.open(tmp_path / "some" / "10") as image:
             assert image.tobytes() == base_dataset[10][0].tobytes()
+
+    def test_lightly_subset_dump__custom_index_to_filename(
+        self, tmp_path: Path
+    ) -> None:
+        # Like VideoDataset, this dataset has its own get_filenames(), which
+        # does not know the custom filenames.
+        class FakeDataWithFilenames(torchvision.datasets.FakeData):
+            def get_filenames(self) -> List[str]:
+                return [f"frame-{i}.png" for i in range(len(self))]
+
+        base_dataset = LightlyDataset.from_torch_dataset(
+            FakeDataWithFilenames(size=12, image_size=(3, 8, 8)),
+            index_to_filename=lambda dataset, index: f"custom-{index}.png",
+        )
+
+        subset = LightlySubset(
+            base_dataset=base_dataset, filenames_subset=["custom-0.png"]
+        )
+        subset.dump(output_dir=str(tmp_path / "first"))
+        assert os.listdir(tmp_path / "first") == ["custom-0.png"]
+        with PILImageModule.open(tmp_path / "first" / "custom-0.png") as image:
+            assert image.tobytes() == base_dataset[0][0].tobytes()
+
+        subset = LightlySubset(
+            base_dataset=base_dataset,
+            filenames_subset=["custom-7.png", "custom-3.png"],
+        )
+        subset.dump(output_dir=str(tmp_path / "all"))
+        assert sorted(os.listdir(tmp_path / "all")) == ["custom-3.png", "custom-7.png"]
+        for index in [3, 7]:
+            filepath = tmp_path / "all" / f"custom-{index}.png"
+            with PILImageModule.open(filepath) as image:
+                assert image.tobytes() == base_dataset[index][0].tobytes()
