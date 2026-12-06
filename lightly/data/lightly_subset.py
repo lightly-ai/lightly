@@ -25,7 +25,8 @@ class LightlySubset(LightlyDataset):  # type: ignore
             dict_base_dataset_filename_index[fname] = index
 
         self.mapping_subset_index_to_baseset_index = [
-            dict_base_dataset_filename_index[filename] for filename in filenames_subset
+            dict_base_dataset_filename_index[filename]
+            for filename in self.filenames_subset
         ]
 
     def __getitem__(self, index_subset: int) -> Tuple[object, object, str]:
