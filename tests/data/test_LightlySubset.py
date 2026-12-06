@@ -1,8 +1,12 @@
+import os
 import random
 import tempfile
+from pathlib import Path
 from typing import List, Tuple
 
 import pytest
+import torchvision
+from PIL import Image as PILImageModule
 
 from lightly.data.dataset import LightlyDataset
 from lightly.data.lightly_subset import LightlySubset
@@ -90,3 +94,23 @@ class TestLightlySubset(TestLightlyDataset):
 
         files_output_dir = LightlyDataset(input_dir=out_dir).get_filenames()
         assert set(files_output_dir) == set(dataset.get_filenames())
+
+    def test_lightly_subset_dump__from_torch_dataset(self, tmp_path: Path) -> None:
+        base_dataset = LightlyDataset.from_torch_dataset(
+            torchvision.datasets.FakeData(size=12, image_size=(3, 8, 8))
+        )
+        subset = LightlySubset(
+            base_dataset=base_dataset, filenames_subset=["5", "10", "2"]
+        )
+
+        subset.dump(output_dir=str(tmp_path / "all"))
+        assert sorted(os.listdir(tmp_path / "all")) == ["10", "2", "5"]
+        for index in [2, 5, 10]:
+            with PILImageModule.open(tmp_path / "all" / str(index)) as image:
+                assert image.tobytes() == base_dataset[index][0].tobytes()
+
+        # "3" is in the base dataset but not in the subset.
+        subset.dump(output_dir=str(tmp_path / "some"), filenames=["10", "3"])
+        assert os.listdir(tmp_path / "some") == ["10"]
+        with PILImageModule.open(tmp_path / "some" / "10") as image:
+            assert image.tobytes() == base_dataset[10][0].tobytes()

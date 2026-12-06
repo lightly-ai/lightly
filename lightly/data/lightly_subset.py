@@ -60,6 +60,33 @@ class LightlySubset(LightlyDataset):  # type: ignore
         """
         return self.filenames_subset
 
+    def dump(
+        self,
+        output_dir: str,
+        filenames: Optional[List[str]] = None,
+        format: Optional[str] = None,
+    ) -> None:
+        """Saves images in the subset to the output directory.
+
+        Args:
+            output_dir:
+                Output directory where the images are stored.
+            filenames:
+                Filenames of the images to store. If None, stores all images in
+                the subset. Filenames that are not in the subset are ignored.
+            format:
+                Image format, see LightlyDataset.dump.
+        """
+        if filenames is None:
+            filenames = self.filenames_subset
+        else:
+            filenames_subset = set(self.filenames_subset)
+            filenames = [f for f in filenames if f in filenames_subset]
+        # The base dataset maps each filename to the index of its image.
+        self.base_dataset.dump(
+            output_dir=output_dir, filenames=filenames, format=format
+        )
+
     def index_to_filename(
         self, dataset: Optional[Union[LightlyDataset, None]], index_subset: int
     ) -> str:
