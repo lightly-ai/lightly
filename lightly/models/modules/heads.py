@@ -729,6 +729,74 @@ class DINOProjectionHead(ProjectionHead):
                 nn.init.constant_(module.bias, 0)
 
 
+class SimDINOProjectionHead(ProjectionHead):
+    """Projection head used in SimDINO.
+
+    The DINO projection head without the weight-normalized prototype layer: a
+    3-layer MLP followed by l2 normalization. SimDINO computes its loss directly on
+    the normalized bottleneck features. [0]
+
+    - [0]: SimDINO, 2025, https://arxiv.org/abs/2502.10385
+
+    Attributes:
+        input_dim:
+            The input dimension of the head.
+        hidden_dim:
+            The hidden dimension.
+        output_dim:
+            The output dimension of the head (the bottleneck dimension in DINO).
+        batch_norm:
+            Whether to use batch norm or not. Should be set to False when using
+            a vision transformer backbone.
+    """
+
+    def __init__(
+        self,
+        input_dim: int = 2048,
+        hidden_dim: int = 2048,
+        output_dim: int = 256,
+        batch_norm: bool = False,
+    ):
+        """Initializes the SimDINOProjectionHead with the specified dimensions."""
+        super().__init__(
+            [
+                (
+                    input_dim,
+                    hidden_dim,
+                    nn.BatchNorm1d(hidden_dim) if batch_norm else None,
+                    nn.GELU(),
+                ),
+                (
+                    hidden_dim,
+                    hidden_dim,
+                    nn.BatchNorm1d(hidden_dim) if batch_norm else None,
+                    nn.GELU(),
+                ),
+                (hidden_dim, output_dim, None, None),
+            ]
+        )
+        self.apply(self._init_weights)
+
+    def forward(self, x: Tensor) -> Tensor:
+        """Computes one forward pass through the head."""
+        x = self.layers(x)
+        eps = 1e-6 if x.dtype == torch.float16 else 1e-12
+        return nn.functional.normalize(x, dim=-1, p=2, eps=eps)
+
+    def _init_weights(self, module: nn.Module) -> None:
+        """Initializes layers with a truncated normal distribution."""
+        if isinstance(module, nn.Linear):
+            utils._no_grad_trunc_normal(
+                module.weight,
+                mean=0,
+                std=0.02,
+                a=-2,
+                b=2,
+            )
+            if module.bias is not None:
+                nn.init.constant_(module.bias, 0)
+
+
 class DINOv2ProjectionHead(ProjectionHead):
     def __init__(
         self,
@@ -818,6 +886,55 @@ class LeJEPAProjectionHead(ProjectionHead):
             [
                 (input_dim, hidden_dim, nn.BatchNorm1d(hidden_dim), nn.ReLU()),
                 *hidden_layers,
+                (hidden_dim, output_dim, None, None),
+            ]
+        )
+
+
+class LeWMProjectionHead(ProjectionHead):
+    """Projection head used for LeWM.
+
+    .. warning::
+
+        Experimental. This head may change in a minor release.
+
+    LeWM projects the backbone features to the width of the predictor and
+    computes the prediction and SIGReg losses on the projected embeddings. The
+    head is an MLP with one hidden layer: a linear layer, batch normalization, a
+    GELU and a second linear layer, as in the official implementation [1].
+
+    - [0]: LeWorldModel, 2026, https://arxiv.org/abs/2603.19312
+    - [1]: https://github.com/lucas-maes/le-wm
+    """
+
+    def __init__(
+        self,
+        input_dim: int,
+        hidden_dim: int = 2048,
+        output_dim: int = 192,
+        batch_norm: bool = True,
+    ) -> None:
+        """Initializes the LeWMProjectionHead with the specified dimensions.
+
+        Args:
+            input_dim:
+                Dimensionality of the input features.
+            hidden_dim:
+                Dimensionality of the hidden layer.
+            output_dim:
+                Dimensionality of the output embeddings.
+            batch_norm:
+                If True (default), apply batch normalization in the hidden
+                layer.
+        """
+        super().__init__(
+            [
+                (
+                    input_dim,
+                    hidden_dim,
+                    nn.BatchNorm1d(hidden_dim) if batch_norm else None,
+                    nn.GELU(),
+                ),
                 (hidden_dim, output_dim, None, None),
             ]
         )

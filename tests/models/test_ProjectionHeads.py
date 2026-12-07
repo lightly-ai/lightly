@@ -11,12 +11,14 @@ from lightly.models.modules.heads import (
     DINOProjectionHead,
     DINOv2ProjectionHead,
     LeJEPAProjectionHead,
+    LeWMProjectionHead,
     MMCRProjectionHead,
     MoCoProjectionHead,
     MSNProjectionHead,
     NNCLRPredictionHead,
     NNCLRProjectionHead,
     SimCLRProjectionHead,
+    SimDINOProjectionHead,
     SimSiamPredictionHead,
     SimSiamProjectionHead,
     SwaVProjectionHead,
@@ -51,6 +53,7 @@ class TestProjectionHeads:
             NNCLRProjectionHead,
             NNCLRPredictionHead,
             SimCLRProjectionHead,
+            SimDINOProjectionHead,
             SimSiamProjectionHead,
             SimSiamPredictionHead,
             SwaVProjectionHead,
@@ -209,6 +212,28 @@ class TestProjectionHeads:
                             else:
                                 assert are_same
 
+    @pytest.mark.parametrize("batch_norm", [False, True])
+    def test_simdino_projection_head(self, batch_norm: bool) -> None:
+        """The SimDINO head is the DINO head up to the l2-normalized bottleneck."""
+        torch.manual_seed(0)
+        dino_head = DINOProjectionHead(
+            input_dim=8,
+            hidden_dim=16,
+            bottleneck_dim=4,
+            output_dim=32,
+            batch_norm=batch_norm,
+        ).eval()
+        head = SimDINOProjectionHead(
+            input_dim=8, hidden_dim=16, output_dim=4, batch_norm=batch_norm
+        ).eval()
+        head.layers.load_state_dict(dino_head.layers.state_dict())
+        x = torch.rand(3, 8)
+        with torch.no_grad():
+            y = head(x)
+            expected = torch.nn.functional.normalize(dino_head.layers(x), dim=-1)
+        torch.testing.assert_close(y, expected)
+        torch.testing.assert_close(y.norm(dim=-1), torch.ones(3))
+
     @pytest.mark.parametrize("device", ["cpu", "cuda"])
     def test_dinov2_projection_head(self, device: str) -> None:
         if device == "cuda" and not torch.cuda.is_available():
@@ -323,6 +348,53 @@ class TestProjectionHeads:
                 output_dim=4,
                 num_layers=0,
             )
+
+    def test_lewm_projection_head_backward(self) -> None:
+        device = "cpu"
+        seed = 0
+        for batch_norm in [True, False]:
+            # batch_size must be at least 2 when the head uses BatchNorm1d in
+            # training mode; with the norm off a single sample is fine, which
+            # also confirms the norm is really gone.
+            batch_size = 2 if batch_norm else 1
+            for in_features, hidden_features, out_features in self.n_features:
+                torch.manual_seed(seed)
+                head = LeWMProjectionHead(
+                    input_dim=in_features,
+                    hidden_dim=hidden_features,
+                    output_dim=out_features,
+                    batch_norm=batch_norm,
+                ).to(device)
+                x = torch.randn(
+                    (batch_size, in_features), requires_grad=True, device=device
+                )
+                y = head(x)
+                assert y.shape == (batch_size, out_features)
+
+                y.sum().backward()
+                x_grad = x.grad
+                assert x_grad is not None
+                assert x_grad.shape == x.shape
+                for name, param in head.named_parameters():
+                    param_grad = param.grad
+                    assert param_grad is not None
+                    assert param_grad.shape == param.shape
+
+    @pytest.mark.parametrize("batch_norm", [True, False])
+    def test_lewm_projection_head_layers(self, batch_norm: bool) -> None:
+        head = LeWMProjectionHead(
+            input_dim=8, hidden_dim=16, output_dim=4, batch_norm=batch_norm
+        )
+        layers = list(head.layers)
+        expected = [torch.nn.Linear, torch.nn.GELU, torch.nn.Linear]
+        if batch_norm:
+            expected.insert(1, torch.nn.BatchNorm1d)
+        assert [type(layer) for layer in layers] == expected
+        first, last = layers[0], layers[-1]
+        assert isinstance(first, torch.nn.Linear)
+        assert isinstance(last, torch.nn.Linear)
+        assert (first.in_features, first.out_features) == (8, 16)
+        assert (last.in_features, last.out_features) == (16, 4)
 
 
 def test_capi_projection_head() -> None:
