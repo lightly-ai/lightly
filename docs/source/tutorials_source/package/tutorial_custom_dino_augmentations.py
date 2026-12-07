@@ -1,14 +1,12 @@
-""".. _lightly-custom-dino-augmentations-tutorial-9:
+""".. _lightly-custom-dino-augmentations-tutorial-10:
 
-Tutorial 9: Customize DINO Views with AlbumentationsX
-=====================================================
+Tutorial 10: Customize DINO Views with AlbumentationsX
+======================================================
 
 DINO learns by comparing several independently augmented views of the same image.
 Lightly's :class:`~lightly.transforms.dino_transform.DINOTransform` provides the
-standard policy, but `Lightly issue #1814
-<https://github.com/lightly-ai/lightly/issues/1814>`_ shows that changing an
-unexposed parameter such as the aspect-ratio range of ``RandomResizedCrop`` otherwise
-requires copying most of that transform.
+standard policy, but changing an unexposed parameter such as the aspect-ratio range
+of ``RandomResizedCrop`` otherwise requires copying most of that transform.
 
 This tutorial keeps Lightly's current multi-view and training contracts while moving
 each image policy into AlbumentationsX. You will learn how to:
@@ -33,7 +31,12 @@ for your CPU, CUDA, or MPS environment, then install Lightly and AlbumentationsX
 AlbumentationsX is distributed under the AGPL-3.0-only license and remains separate
 from Lightly's dependencies. It imports as ``albumentations``. The ``headless`` extra
 uses OpenCV without desktop GUI components; use the ``gui`` extra if your application
-needs them.
+needs them. Check that AGPL-3.0-only fits your project before you use AlbumentationsX
+in a training or serving pipeline.
+
+AlbumentationsX sends usage statistics by default, including your OS, GPU, and
+transform names. The policies in this tutorial pass ``telemetry=False`` to turn this
+off.
 """
 
 # %%
@@ -112,6 +115,7 @@ def make_dino_view(
             A.Normalize(mean=IMAGENET_MEAN, std=IMAGENET_STD),
             A.ToTensorV2(),
         ],
+        telemetry=False,
     )
 
 
