@@ -1504,8 +1504,8 @@ def update_drop_path_rate(
     # Update the drop path rate for each block in the model
     for block, drop_prob in zip(model.blocks, drop_probabilities):
         if drop_prob > 0.0:
-            block.drop_path1 = DropPath(drop_prob=drop_path_rate)
-            block.drop_path2 = DropPath(drop_prob=drop_path_rate)
+            block.drop_path1 = DropPath(drop_prob=float(drop_prob))
+            block.drop_path2 = DropPath(drop_prob=float(drop_prob))
         else:
             block.drop_path1 = Identity()
             block.drop_path2 = Identity()
