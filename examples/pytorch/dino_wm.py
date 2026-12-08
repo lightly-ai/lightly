@@ -96,6 +96,13 @@ class DinoWM(Module):
         )
         for parameter in self.backbone.parameters():
             parameter.requires_grad = False
+        data_config = timm.data.resolve_model_data_config(self.backbone)
+        self.register_buffer(
+            "image_mean", torch.tensor(data_config["mean"]).view(1, 3, 1, 1)
+        )
+        self.register_buffer(
+            "image_std", torch.tensor(data_config["std"]).view(1, 3, 1, 1)
+        )
         embed_dim = self.backbone.embed_dim
         patch_size = self.backbone.patch_embed.patch_size[0]
         num_patches = (image_size // patch_size) ** 2
@@ -120,7 +127,8 @@ class DinoWM(Module):
         """
         batch_size, num_steps = frames.shape[:2]
         with torch.no_grad():
-            features = self.backbone.forward_features(frames.flatten(0, 1))
+            frames = (frames.flatten(0, 1) - self.image_mean) / self.image_std
+            features = self.backbone.forward_features(frames)
         patches = features[:, self.backbone.num_prefix_tokens :]
         return patches.unflatten(0, (batch_size, num_steps))
 
