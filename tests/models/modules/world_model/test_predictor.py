@@ -110,7 +110,12 @@ class TestLatentDynamicsPredictor:
     def test_forward__invalid_embeddings_shape(self) -> None:
         predictor = _predictor()
         with pytest.raises(ValueError, match="embeddings must have shape"):
-            predictor(torch.randn(3, 4, 2, 16), action_emb=torch.randn(3, 4, 16))
+            predictor(torch.randn(3, 16), action_emb=torch.randn(3, 4, 16))
+
+    def test_forward__too_many_dimensions(self) -> None:
+        predictor = _predictor()
+        with pytest.raises(ValueError, match="embeddings must have shape"):
+            predictor(torch.randn(3, 4, 2, 2, 16), action_emb=torch.randn(3, 4, 16))
 
     def test_forward__mismatched_action_shape(self) -> None:
         predictor = _predictor()
@@ -189,6 +194,192 @@ class TestLatentDynamicsPredictor:
         predictor(emb, action_emb=torch.randn(3, 4, 16)).sum().backward()
         assert emb.grad is not None
         assert emb.grad.shape == emb.shape
+
+    @pytest.mark.parametrize(
+        "kwargs, match",
+        [
+            (dict(action_conditioning="adaln2"), "action_conditioning"),
+            (dict(action_conditioning=None), "action_conditioning"),
+        ],
+    )
+    def test_init__invalid_action_conditioning(
+        self, kwargs: dict[str, object], match: str
+    ) -> None:
+        with pytest.raises(ValueError, match=match):
+            _predictor(**kwargs)
+
+
+@_needs_fused_attention
+class TestPatchLevelPredictor:
+    """A frozen encoder such as DINOv2 keeps one token per patch."""
+
+    def test_forward__patch_level(self) -> None:
+        predictor = _predictor()
+        out = predictor(torch.randn(3, 4, 9, 16), action_emb=torch.randn(3, 4, 16))
+        assert out.shape == (3, 4, 9, 16)
+
+    def test_forward__patch_level_output_dim(self) -> None:
+        predictor = _predictor(output_dim=8)
+        out = predictor(torch.randn(3, 4, 9, 16), action_emb=torch.randn(3, 4, 16))
+        assert out.shape == (3, 4, 9, 8)
+
+    def test_forward__patch_count_follows_the_input(self) -> None:
+        """P is read from the input, so the same predictor takes any patch count."""
+        predictor = _predictor()
+        for num_patches in (1, 5, 16):
+            out = predictor(
+                torch.randn(2, 3, num_patches, 16), action_emb=torch.randn(2, 3, 16)
+            )
+            assert out.shape == (2, 3, num_patches, 16)
+
+    def test_forward__patch_level_and_frame_level_agree_with_one_patch(self) -> None:
+        """One patch per frame is the frame-level case with an extra axis."""
+        torch.manual_seed(0)
+        predictor = _predictor().eval()
+        emb = torch.randn(2, 3, 16)
+        action_emb = torch.randn(2, 3, 16)
+        with torch.no_grad():
+            frame_out = predictor(emb, action_emb=action_emb)
+            patch_out = predictor(emb[:, :, None], action_emb=action_emb)
+        assert torch.allclose(frame_out, patch_out[:, :, 0], atol=1e-6)
+
+    def test_forward__patch_level_is_causal_at_frame_granularity(self) -> None:
+        """Changing a later frame must not change the patches of earlier frames."""
+        predictor = _trained_predictor()
+        emb = torch.randn(2, 4, 9, 16)
+        action_emb = torch.randn(2, 4, 16)
+
+        with torch.no_grad():
+            out = predictor(emb, action_emb=action_emb)
+            perturbed = emb.clone()
+            perturbed[:, 2] += 10.0
+            out_perturbed = predictor(perturbed, action_emb=action_emb)
+
+        assert torch.allclose(out[:, :2], out_perturbed[:, :2], atol=1e-5)
+        assert not torch.allclose(out[:, 2], out_perturbed[:, 2], atol=1e-5)
+
+    def test_forward__patches_of_a_frame_see_each_other(self) -> None:
+        """The mask is frame-level, so a patch attends to its own frame's patches."""
+        predictor = _trained_predictor()
+        emb = torch.randn(2, 4, 9, 16)
+        action_emb = torch.randn(2, 4, 16)
+
+        with torch.no_grad():
+            out = predictor(emb, action_emb=action_emb)
+            perturbed = emb.clone()
+            perturbed[:, 2, 0] += 10.0
+            out_perturbed = predictor(perturbed, action_emb=action_emb)
+
+        # A change in the first patch of frame 2 reaches the other patches of
+        # frame 2, which a per-token causal mask would have hidden.
+        assert not torch.allclose(out[:, 2, 1:], out_perturbed[:, 2, 1:], atol=1e-5)
+
+    def test_forward__patch_level_unconditional(self) -> None:
+        predictor = _predictor(conditional=False)
+        out = predictor(torch.randn(3, 4, 9, 16))
+        assert out.shape == (3, 4, 9, 16)
+
+    def test_forward__patch_level_non_causal(self) -> None:
+        """Without the mask, a later frame reaches the earlier outputs."""
+        torch.manual_seed(0)
+        predictor = _predictor(conditional=False, causal=False).eval()
+        emb = torch.randn(2, 4, 4, 16)
+        with torch.no_grad():
+            out = predictor(emb)
+            perturbed = emb.clone()
+            perturbed[:, 2] += 10.0
+            out_perturbed = predictor(perturbed)
+        assert not torch.allclose(out[:, 0], out_perturbed[:, 0], atol=1e-5)
+
+    def test_backward_pass__patch_level(self) -> None:
+        predictor = _predictor()
+        emb = torch.randn(3, 4, 9, 16, requires_grad=True)
+        predictor(emb, action_emb=torch.randn(3, 4, 16)).sum().backward()
+        assert emb.grad is not None
+        assert emb.grad.shape == emb.shape
+
+
+@_needs_fused_attention
+class TestActionConditioningConcat:
+    """DINO-WM concatenates the action onto every patch token."""
+
+    def test_forward__concat(self) -> None:
+        predictor = _predictor(action_conditioning="concat")
+        out = predictor(torch.randn(3, 4, 9, 16), action_emb=torch.randn(3, 4, 16))
+        assert out.shape == (3, 4, 9, 16)
+
+    def test_forward__concat_frame_level(self) -> None:
+        predictor = _predictor(action_conditioning="concat")
+        out = predictor(torch.randn(3, 4, 16), action_emb=torch.randn(3, 4, 16))
+        assert out.shape == (3, 4, 16)
+
+    def test_forward__concat_has_no_adaln_parameters(self) -> None:
+        """A concatenated action needs no per-block modulation."""
+        predictor = _predictor(action_conditioning="concat")
+        assert predictor.action_proj is None
+        names = [name for name, _ in predictor.named_parameters()]
+        assert not any("adaln" in name for name in names)
+
+    def test_forward__adaln_and_concat_differ(self) -> None:
+        torch.manual_seed(0)
+        emb = torch.randn(2, 4, 9, 16)
+        action_emb = torch.randn(2, 4, 16)
+        with torch.no_grad():
+            adaln_out = _predictor().eval()(emb, action_emb=action_emb)
+            concat_out = _predictor(action_conditioning="concat").eval()(
+                emb, action_emb=action_emb
+            )
+        assert adaln_out.shape == concat_out.shape
+        assert not torch.allclose(adaln_out, concat_out, atol=1e-5)
+
+    def test_forward__concat_action_changes_every_patch(self) -> None:
+        """The action of a frame reaches every patch token of that frame."""
+        torch.manual_seed(0)
+        predictor = _trained_concat_predictor()
+        emb = torch.randn(2, 4, 9, 16)
+        action_emb = torch.randn(2, 4, 16)
+
+        with torch.no_grad():
+            out = predictor(emb, action_emb=action_emb)
+            perturbed = action_emb.clone()
+            perturbed[:, 2] += 10.0
+            out_perturbed = predictor(emb, action_emb=perturbed)
+
+        assert not torch.allclose(out[:, 2], out_perturbed[:, 2], atol=1e-5)
+        assert torch.allclose(out[:, :2], out_perturbed[:, :2], atol=1e-5)
+
+    def test_forward__concat_is_causal(self) -> None:
+        predictor = _trained_concat_predictor()
+        emb = torch.randn(2, 4, 9, 16)
+        action_emb = torch.randn(2, 4, 16)
+
+        with torch.no_grad():
+            out = predictor(emb, action_emb=action_emb)
+            perturbed = emb.clone()
+            perturbed[:, 2] += 10.0
+            out_perturbed = predictor(perturbed, action_emb=action_emb)
+
+        assert torch.allclose(out[:, :2], out_perturbed[:, :2], atol=1e-5)
+        assert not torch.allclose(out[:, 2], out_perturbed[:, 2], atol=1e-5)
+
+    def test_forward__concat_requires_action(self) -> None:
+        predictor = _predictor(action_conditioning="concat")
+        with pytest.raises(ValueError, match="action_emb is required"):
+            predictor(torch.randn(3, 4, 9, 16))
+
+    def test_backward_pass__concat(self) -> None:
+        predictor = _predictor(action_conditioning="concat")
+        emb = torch.randn(3, 4, 9, 16, requires_grad=True)
+        predictor(emb, action_emb=torch.randn(3, 4, 16)).sum().backward()
+        assert emb.grad is not None
+        assert emb.grad.shape == emb.shape
+
+    def test_rollout__concat(self) -> None:
+        predictor = _predictor(action_conditioning="concat")
+        rolled = predictor.rollout(
+            torch.randn(3, 2, 9, 16), action_emb=torch.randn(3, 6, 16), steps=4
+        )
+        assert rolled.shape == (3, 4, 9, 16)
 
 
 @_needs_fused_attention
@@ -324,6 +515,23 @@ def _trained_predictor() -> LatentDynamicsPredictor:
     """
     torch.manual_seed(0)
     predictor = _predictor()
+    return _train(predictor)
+
+
+def _trained_concat_predictor() -> LatentDynamicsPredictor:
+    """Train a concat-conditioned patch-level predictor.
+
+    Concatenated actions need no gate to leave, but the blocks are still near
+    their random initialization at step zero; a few steps make the comparisons
+    meaningful.
+    """
+    torch.manual_seed(0)
+    predictor = _predictor(action_conditioning="concat")
+    return _train(predictor)
+
+
+def _train(predictor: LatentDynamicsPredictor) -> LatentDynamicsPredictor:
+    """Fit the predictor to random targets for a few steps."""
     emb = torch.randn(2, 4, 16)
     target = torch.randn(2, 4, 16)
     optimizer = torch.optim.SGD(predictor.parameters(), lr=0.1)

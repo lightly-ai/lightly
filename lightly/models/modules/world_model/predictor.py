@@ -10,8 +10,17 @@ alongside it and a frozen pretrained encoder are interchangeable.
 
 from __future__ import annotations
 
+from typing import Literal
+
 import torch
 from torch import Tensor, nn
+
+ActionConditioning = Literal["adaln", "concat"]
+"""How the action embedding reaches the transformer.
+
+``"adaln"`` modulates every block (LeWM); ``"concat"`` concatenates the action
+embedding onto every token before the input projection (DINO-WM).
+"""
 
 # torch added scaled_dot_product_attention in 2.0. The package still declares
 # torch>=1.10, so the fused kernel is optional at import time. A predictor built
@@ -158,20 +167,32 @@ class LatentDynamicsPredictor(nn.Module):
     The predictor is a transformer over a sequence of frame embeddings. With
     ``causal=True`` frame ``t`` attends to the frames ``0`` to ``t``, and
     position information is a learned embedding over frames. With
-    ``conditional=True`` (LeWM) the action embedding of frame ``t`` produces the
-    shift, scale and gate parameters of every transformer block for that frame,
-    which is the AdaLN-Zero conditioning that LeWM uses. With
-    ``conditional=False`` the predictor takes no actions and its blocks are plain
-    transformer blocks -- the actionless predictor.
+    ``conditional=True`` (LeWM) the action embedding of frame ``t`` conditions
+    the prediction for that frame, in one of two ways: ``action_conditioning="adaln"``
+    (the default) turns the action embedding into the shift, scale and gate
+    parameters of every transformer block, which is the AdaLN-Zero conditioning
+    that LeWM uses, and ``action_conditioning="concat"`` concatenates the action
+    embedding onto every token of its frame before the input projection, which is
+    what DINO-WM does. With ``conditional=False`` the predictor takes no actions
+    and its blocks are plain transformer blocks -- the actionless predictor.
+
+    A frame is normally one token, an embedding of shape ``(B, T, input_dim)``.
+    Passing ``(B, T, P, input_dim)`` instead reads one token per patch, which a
+    frozen encoder such as DINOv2 needs because its CLS token drops the spatial
+    detail that planning uses. The patch tokens of a frame share its positional
+    embedding, and the causal mask stays frame-level: a patch sees every patch of
+    its own and earlier frames. A patch-level prediction has shape
+    ``(B, T, P, output_dim)``.
 
     Reference:
         LeWorldModel, 2026, https://arxiv.org/abs/2603.19312
 
     Attributes:
         num_frames: Maximum number of frames in the context window.
-        input_dim: Dimension of an input frame embedding.
-        output_dim: Dimension of a predicted frame embedding.
+        input_dim: Dimension of an input token.
+        output_dim: Dimension of a predicted token.
         conditional: Whether the predictor conditions on actions.
+        action_conditioning: How the action embedding conditions the blocks.
         causal: Whether frame ``t`` attends only to frames ``0`` to ``t``.
 
     Examples:
@@ -193,6 +214,18 @@ class LatentDynamicsPredictor(nn.Module):
         ...     conditional=False,
         ... )
         >>> pred = predictor(emb)  # (8, 4, 192)
+        >>>
+        >>> # One token per patch, with the action concatenated onto every token:
+        >>> predictor = LatentDynamicsPredictor(
+        ...     num_frames=4,
+        ...     input_dim=192,
+        ...     hidden_dim=384,
+        ...     depth=6,
+        ...     num_heads=6,
+        ...     action_conditioning="concat",
+        ... )
+        >>> patches = torch.randn(8, 4, 256, 192)  # (batch, time, patches, dim)
+        >>> pred = predictor(patches, action_emb=action_emb)  # (8, 4, 256, 192)
     """
 
     def __init__(
@@ -207,6 +240,7 @@ class LatentDynamicsPredictor(nn.Module):
         mlp_ratio: float = 4.0,
         dropout: float = 0.0,
         conditional: bool = True,
+        action_conditioning: ActionConditioning = "adaln",
         causal: bool = True,
     ) -> None:
         """Initialize the latent dynamics predictor.
@@ -216,8 +250,9 @@ class LatentDynamicsPredictor(nn.Module):
         Args:
             num_frames: Maximum number of frames in the context window.
             input_dim:
-                Dimension of an input frame embedding. Action embeddings are
-                expected to have the same width.
+                Dimension of an input token. Action embeddings are expected to
+                have the same width. A patch-level input carries one token per
+                patch of this width.
             hidden_dim: Width of the transformer.
             depth: Number of transformer blocks.
             num_heads: Number of attention heads.
@@ -229,6 +264,12 @@ class LatentDynamicsPredictor(nn.Module):
                 action embedding via AdaLN-Zero, and ``forward`` requires
                 ``action_emb``. If False, the predictor takes no actions and its
                 blocks are plain transformer blocks.
+            action_conditioning:
+                How ``action_emb`` reaches the transformer when ``conditional``
+                is True. ``"adaln"`` (default) modulates every block per frame.
+                ``"concat"`` concatenates the action embedding onto every token
+                of its frame before the input projection, so the blocks carry no
+                AdaLN modulation.
             causal:
                 If True (default), frame ``t`` attends only to frames ``0`` to
                 ``t``. Set False for a bidirectional predictor.
@@ -247,16 +288,34 @@ class LatentDynamicsPredictor(nn.Module):
                 f"hidden_dim ({hidden_dim}) must be divisible by num_heads "
                 f"({num_heads})."
             )
+        if action_conditioning not in ("adaln", "concat"):
+            raise ValueError(
+                'action_conditioning must be "adaln" or "concat", got '
+                f"{action_conditioning!r}."
+            )
 
         self.num_frames = num_frames
         self.input_dim = input_dim
         self.output_dim = output_dim if output_dim is not None else input_dim
         self.conditional = conditional
+        self.action_conditioning = action_conditioning
         self.causal = causal
 
-        self.input_proj = nn.Linear(input_dim, hidden_dim)
+        # Concatenated conditioning widens the token, so the input projection
+        # reads the token twice. AdaLN conditioning leaves the token alone and
+        # projects the action separately.
+        concatenates_action = conditional and action_conditioning == "concat"
+        # A concatenated action is already part of every token, so no block
+        # modulates itself on the action as well.
+        blocks_conditional = conditional and action_conditioning == "adaln"
+
+        self.input_proj = nn.Linear(
+            input_dim * 2 if concatenates_action else input_dim, hidden_dim
+        )
         self.output_proj = nn.Linear(hidden_dim, self.output_dim)
-        self.action_proj = nn.Linear(input_dim, hidden_dim) if conditional else None
+        self.action_proj = (
+            nn.Linear(input_dim, hidden_dim) if blocks_conditional else None
+        )
 
         self.frame_pos_embed = nn.Parameter(torch.zeros(1, num_frames, hidden_dim))
         nn.init.trunc_normal_(self.frame_pos_embed, std=0.02)
@@ -268,7 +327,7 @@ class LatentDynamicsPredictor(nn.Module):
                     num_heads=num_heads,
                     mlp_ratio=mlp_ratio,
                     dropout=dropout,
-                    conditional=conditional,
+                    conditional=blocks_conditional,
                 )
                 for _ in range(depth)
             ]
@@ -280,14 +339,31 @@ class LatentDynamicsPredictor(nn.Module):
         frame_idx = torch.arange(num_frames, device=device)
         return frame_idx[:, None] >= frame_idx[None, :]
 
+    def _frame_causal_mask(
+        self, num_frames: int, num_patches: int, device: torch.device
+    ) -> Tensor:
+        """A frame t token attends to every token of frames <= t.
+
+        The mask is over the flattened ``(num_frames * num_patches)`` token
+        sequence, which is how the patches of all frames go through attention.
+        """
+        frame_mask = self._causal_mask(num_frames, device)
+        return frame_mask.repeat_interleave(num_patches, dim=0).repeat_interleave(
+            num_patches, dim=1
+        )
+
     def forward(self, embeddings: Tensor, action_emb: Tensor | None = None) -> Tensor:
         """Predict the next frame embedding for every frame in the context.
 
         Args:
-            embeddings: Frame embeddings of shape ``(B, T, input_dim)``.
+            embeddings:
+                Frame embeddings of shape ``(B, T, input_dim)``, or patch
+                embeddings of shape ``(B, T, P, input_dim)`` with one token per
+                patch. ``P`` is read from the input shape.
             action_emb:
                 Action embeddings of shape ``(B, T, input_dim)``, required when
-                the predictor is conditional and ``None`` otherwise.
+                the predictor is conditional and ``None`` otherwise. They carry
+                one embedding per frame whichever form ``embeddings`` takes.
 
                 ``action_emb[:, t]`` is the action taken **at** frame ``t``,
                 which leads to frame ``t + 1``. A shape check cannot catch a
@@ -297,16 +373,20 @@ class LatentDynamicsPredictor(nn.Module):
                     target = emb[:, 1:]
 
         Returns:
-            Predicted embeddings of shape ``(B, T, output_dim)``. Entry ``t``
+            Predicted embeddings of shape ``(B, T, output_dim)``, or
+            ``(B, T, P, output_dim)`` for a patch-level input. Entry ``t``
             predicts the frame embedding at ``t + 1``, so the last entry has no
             target inside the clip.
         """
-        if embeddings.ndim != 3:
+        if embeddings.ndim not in (3, 4):
             raise ValueError(
-                "embeddings must have shape (B, T, input_dim), got "
+                "embeddings must have shape (B, T, input_dim) or "
+                "(B, T, P, input_dim), got "
                 f"{tuple(embeddings.shape)}."
             )
+        is_patch_level = embeddings.ndim == 4
         batch_size, num_frames = embeddings.shape[:2]
+        num_patches = embeddings.shape[2] if is_patch_level else 1
         if num_frames > self.num_frames:
             raise ValueError(
                 f"embeddings have {num_frames} frames, but the predictor "
@@ -324,8 +404,9 @@ class LatentDynamicsPredictor(nn.Module):
                     "action_emb must have shape (B, T, D) matching embeddings, "
                     f"got {tuple(action_emb.shape)} and {tuple(embeddings.shape)}."
                 )
-            assert self.action_proj is not None
-            cond = self.action_proj(action_emb)
+            cond = (
+                self.action_proj(action_emb) if self.action_proj is not None else None
+            )
         else:
             if action_emb is not None:
                 raise ValueError(
@@ -334,11 +415,40 @@ class LatentDynamicsPredictor(nn.Module):
                 )
             cond = None
 
-        x = self.input_proj(embeddings) + self.frame_pos_embed[:, :num_frames]
-        attn_mask = self._causal_mask(num_frames, x.device) if self.causal else None
+        # Flatten the patches of a frame into the token sequence. The positional
+        # embedding is per frame, so every patch of a frame shares it.
+        if is_patch_level:
+            x = embeddings.reshape(batch_size, num_frames * num_patches, self.input_dim)
+        else:
+            x = embeddings
+
+        if self.conditional and self.action_conditioning == "concat":
+            assert action_emb is not None
+            # Broadcast the action embedding of a frame onto every token of that
+            # frame, then concatenate it onto the token before the projection.
+            action_per_token = action_emb.repeat_interleave(num_patches, dim=1)
+            x = self.input_proj(torch.cat([x, action_per_token], dim=-1))
+        else:
+            x = self.input_proj(x)
+
+        x = x + self.frame_pos_embed[:, :num_frames].repeat_interleave(
+            num_patches, dim=1
+        )
+        if not self.causal:
+            attn_mask = None
+        elif is_patch_level:
+            attn_mask = self._frame_causal_mask(num_frames, num_patches, x.device)
+        else:
+            attn_mask = self._causal_mask(num_frames, x.device)
+        # AdaLN conditioning is per frame, so it repeats over the patches of the
+        # frame; a concatenated or absent action leaves `cond` None.
+        if cond is not None:
+            cond = cond.repeat_interleave(num_patches, dim=1)
         for block in self.blocks:
             x = block(x, attn_mask=attn_mask, cond=cond)
         out: Tensor = self.output_proj(self.norm(x))
+        if is_patch_level:
+            out = out.reshape(batch_size, num_frames, num_patches, self.output_dim)
         return out
 
     def rollout(
@@ -356,14 +466,18 @@ class LatentDynamicsPredictor(nn.Module):
         candidate action sequences.
 
         Args:
-            embeddings: Context embeddings of shape ``(B, T_ctx, input_dim)``.
+            embeddings:
+                Context embeddings of shape ``(B, T_ctx, input_dim)``, or patch
+                embeddings of shape ``(B, T_ctx, P, input_dim)``.
             action_emb:
                 Action embeddings of shape ``(B, T_ctx + steps - 1, input_dim)``,
                 required when the predictor is conditional and ``None`` otherwise.
+                One embedding per frame, whatever shape ``embeddings`` has.
             steps: Number of frames to predict beyond the context.
 
         Returns:
-            The predicted embeddings of shape ``(B, steps, output_dim)``.
+            The predicted embeddings of shape ``(B, steps, output_dim)``, or
+            ``(B, steps, P, output_dim)`` for a patch-level input.
         """
         if steps < 1:
             raise ValueError("steps must be a positive integer.")
