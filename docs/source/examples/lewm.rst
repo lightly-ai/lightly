@@ -29,10 +29,12 @@ Key Components
   low-dimensional action vector to the width of the predictor.
 - **Predictor**: :class:`lightly.models.modules.LatentDynamicsPredictor` is a
   causal transformer over frames. The action at frame ``t`` conditions every
-  block through AdaLN-Zero. It is action-conditioned and causal by default;
-  ``conditional=False`` gives an actionless predictor and ``causal=False`` a
-  bidirectional one, both built from
-  :class:`lightly.models.modules.PredictorBlock`.
+  block through AdaLN-Zero, or is concatenated onto every token of that frame
+  with ``action_conditioning="concat"``. It is action-conditioned and causal by
+  default; ``conditional=False`` gives an actionless predictor and
+  ``causal=False`` a bidirectional one, both built from
+  :class:`lightly.models.modules.PredictorBlock`. It accepts one token per frame
+  or one token per patch.
 - **Loss**: :class:`lightly.loss.LeWMLoss` adds a next-embedding prediction
   term and :class:`lightly.loss.SIGReg`. The weight of the SIGReg term is the
   only hyperparameter that needs tuning.
@@ -53,6 +55,25 @@ training step reads::
 
     predicted = predictor(emb[:, :-1], action_emb=action_emb[:, :-1])
     target = emb[:, 1:]
+
+One token per patch
+-------------------
+
+The predictor also reads patch embeddings of shape ``(B, T, P, D)`` and returns
+``(B, T, P, D)``. ``P`` is taken from the input, so one predictor accepts any
+patch count. This is what a frozen encoder such as DINOv2 needs: its CLS token
+drops the spatial detail that planning uses, so a world model built on it reads
+every patch token. The causal mask stays frame-level -- a patch sees every patch
+of its own and earlier frames, never a later frame -- and the positional
+embedding is per frame, shared by the patches of that frame.
+
+The action embedding stays per frame in both forms. ``action_conditioning``
+selects how it reaches the transformer:
+
+- ``"adaln"`` (the default) modulates every block per frame, which is LeWM.
+- ``"concat"`` concatenates the action embedding onto every token of its frame
+  before the input projection, which is what DINO-WM does. The blocks then carry
+  no AdaLN modulation and the predictor has no action projection parameter.
 
 Good to Know
 ------------
