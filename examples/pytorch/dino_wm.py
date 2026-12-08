@@ -12,8 +12,8 @@
 
 from __future__ import annotations
 
+import timm
 import torch
-from timm.models.vision_transformer import vit_tiny_patch16_224
 from torch import Tensor
 from torch.nn import Module
 from torch.optim import AdamW
@@ -38,9 +38,9 @@ class MovingSquareTrajectories(Dataset):
         self,
         num_clips: int = 512,
         num_frames: int = 4,
-        image_size: int = 64,
-        square_size: int = 12,
-        max_speed: float = 8.0,
+        image_size: int = 224,
+        square_size: int = 24,
+        max_speed: float = 16.0,
         seed: int = 0,
     ) -> None:
         self.num_clips = num_clips
@@ -79,25 +79,25 @@ class MovingSquareTrajectories(Dataset):
 class DinoWM(Module):
     def __init__(
         self,
-        image_size: int = 64,
-        patch_size: int = 16,
+        image_size: int = 224,
         action_dim: int = 2,
         num_frames: int = 4,
     ) -> None:
         super().__init__()
-        # The encoder is frozen: its weights are never updated, which is what
-        # removes the collapse risk and the need for SIGReg.
-        self.backbone = vit_tiny_patch16_224(
-            pretrained=False,
-            img_size=image_size,
-            patch_size=patch_size,
+        # The encoder is a pretrained DINOv2 whose weights never change: that is
+        # what removes the collapse risk and the need for SIGReg. timm resamples
+        # the position embedding for any input size, so the frames only have to
+        # be divisible by the patch size of 14.
+        self.backbone = timm.create_model(
+            "vit_small_patch14_dinov2.lvd142m",
+            pretrained=True,
             num_classes=0,
-            class_token=False,
-            global_pool="",
+            dynamic_img_size=True,
         )
         for parameter in self.backbone.parameters():
             parameter.requires_grad = False
         embed_dim = self.backbone.embed_dim
+        patch_size = self.backbone.patch_embed.patch_size[0]
         num_patches = (image_size // patch_size) ** 2
         self.action_encoder = ActionEncoder(action_dim=action_dim, output_dim=embed_dim)
         # One token per patch, with the action concatenated onto every token:
@@ -113,23 +113,30 @@ class DinoWM(Module):
         print(f"Using {num_patches} patch tokens per frame of width {embed_dim}")
 
     def encode(self, frames: Tensor) -> Tensor:
-        """Encode frames of shape (B, T, C, H, W) into patches (B, T, P, D)."""
+        """Encode frames of shape (B, T, C, H, W) into patches (B, T, P, D).
+
+        The frozen CLS token is dropped: the predictor reads every patch token,
+        because the CLS token loses the spatial detail that planning needs.
+        """
         batch_size, num_steps = frames.shape[:2]
         with torch.no_grad():
-            features = self.backbone(frames.flatten(0, 1))
-        return features.unflatten(0, (batch_size, num_steps))
+            features = self.backbone.forward_features(frames.flatten(0, 1))
+        patches = features[:, self.backbone.num_prefix_tokens :]
+        return patches.unflatten(0, (batch_size, num_steps))
 
     def predict(self, patches: Tensor, actions: Tensor) -> Tensor:
         """Predict the next patch embedding for every frame in the context."""
         return self.predictor(patches, action_emb=self.action_encoder(actions))
 
 
-model = DinoWM()
+IMAGE_SIZE = 224
+
+model = DinoWM(image_size=IMAGE_SIZE)
 
 device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
 model.to(device)
 
-dataset = MovingSquareTrajectories()
+dataset = MovingSquareTrajectories(image_size=IMAGE_SIZE)
 
 dataloader = torch.utils.data.DataLoader(
     dataset,

@@ -21,9 +21,11 @@ no exponential moving average.
 Key Components
 --------------
 
-- **Encoder**: A frozen DINOv2 maps a frame to one token per patch, of shape
-  ``(B, T, P, D)``. Freezing the encoder is what removes the collapse risk; the
-  predictor and the action encoder are the only trained parameters.
+- **Encoder**: A pretrained DINOv2 with frozen weights maps a frame to one
+  token per patch, of shape ``(B, T, P, D)``. The example loads
+  ``vit_small_patch14_dinov2.lvd142m`` from timm and drops its CLS token.
+  Freezing the encoder is what removes the collapse risk; the predictor and the
+  action encoder are the only trained parameters.
 - **Action encoder**: :class:`lightly.models.modules.ActionEncoder` maps a
   low-dimensional action vector to the width of the predictor.
 - **Predictor**: :class:`lightly.models.modules.LatentDynamicsPredictor` reads
