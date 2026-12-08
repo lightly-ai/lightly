@@ -180,3 +180,20 @@ def test_save_and_load_embeddings__filename_with_comma(tmp_path: Path) -> None:
     assert np.allclose(embeddings, loaded_embeddings)
     assert labels == loaded_labels
     assert filenames == loaded_filenames
+
+
+def test_save_and_load_embeddings__non_ascii_filename(tmp_path: Path) -> None:
+    embeddings = np.random.rand(2, 32)
+    labels = [0, 1]
+    filenames = ["café.jpg", "图片.jpg"]
+    path = str(tmp_path / "embeddings.csv")
+
+    io.save_embeddings(
+        path=path, embeddings=embeddings, labels=labels, filenames=filenames
+    )
+
+    # The file is UTF-8 whatever the locale encoding is.
+    assert "café.jpg" in (tmp_path / "embeddings.csv").read_text(encoding="utf-8")
+    io.check_embeddings(path=path, remove_additional_columns=True)
+    _, _, loaded_filenames = io.load_embeddings(path=path)
+    assert filenames == loaded_filenames
