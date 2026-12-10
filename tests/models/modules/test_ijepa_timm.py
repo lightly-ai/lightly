@@ -139,6 +139,18 @@ class TestIJEPAPredictorTIMM:
         )
         assert torch.equal(predictor.decoder.pos_embed, expected_pos_embed)
 
+    def test_init_without_affine_layer_norm(self) -> None:
+        predictor = IJEPAPredictorTIMM(
+            num_patches=196,
+            depth=2,
+            mlp_dim=64,
+            predictor_embed_dim=64,
+            num_heads=2,
+            norm_layer=partial(nn.LayerNorm, eps=1e-6, elementwise_affine=False),
+        )
+        norms = [m for m in predictor.modules() if isinstance(m, nn.LayerNorm)]
+        assert norms and all(norm.weight is None for norm in norms)
+
     @pytest.mark.parametrize("device", ["cpu", "cuda"])
     def test_forward(self, device: str) -> None:
         if not torch.cuda.is_available() and device == "cuda":
