@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import math
 import warnings
 from functools import partial
 from typing import Any, Callable
@@ -88,21 +89,47 @@ class IJEPAPredictorTIMM(nn.Module):
             attn_drop_rate=attn_drop_rate,
             drop_path_rate=drop_path_rate,
             norm_layer=norm_layer,
-            # I-JEPA keeps a zero-initialized mask token and relies on the default
-            # timm initialization for the remaining layers. Only the positional
-            # embedding is initialized below.
+            # I-JEPA initializes its weights differently from the shared decoder, see
+            # _initialize_weights below.
             initialize_weights=False,
         )
         self.predictor_embed = nn.Linear(mlp_dim, predictor_embed_dim, bias=True)
         self.predictor_proj = nn.Linear(predictor_embed_dim, mlp_dim, bias=True)
-        with torch.no_grad():
-            self.decoder.mask_token.zero_()
-        utils.initialize_2d_sine_cosine_positional_embedding(
-            pos_embedding=self.decoder.pos_embed, num_prefix_tokens=0
-        )
+        self._initialize_weights()
         # Keep loading checkpoints saved with the pre-refactor parameter names by
         # remapping their keys on load (see the note in the class docstring).
         self._register_load_state_dict_pre_hook(self._migrate_legacy_state_dict)
+
+    def _initialize_weights(self, init_std: float = 0.02) -> None:
+        """Initializes the weights as the reference implementation [1] does.
+
+        The mask token and all linear weights are drawn from a truncated normal with
+        standard deviation init_std, linear biases are zero, and layer norms are the
+        identity. The output projections of block i (attention projection and second
+        MLP layer, 1-based) are then divided by sqrt(2 * i), so the residual stream
+        does not grow with depth. The positional embedding is a fixed 2D sine-cosine
+        embedding.
+        """
+        nn.init.trunc_normal_(self.decoder.mask_token, std=init_std)
+        for module in self.modules():
+            if isinstance(module, nn.Linear):
+                nn.init.trunc_normal_(module.weight, std=init_std)
+                if module.bias is not None:
+                    nn.init.zeros_(module.bias)
+            elif isinstance(module, nn.LayerNorm):
+                # Layer norms built with elementwise_affine=False have no parameters.
+                if module.weight is not None:
+                    nn.init.ones_(module.weight)
+                if module.bias is not None:
+                    nn.init.zeros_(module.bias)
+        with torch.no_grad():
+            for name, param in self.decoder.blocks.named_parameters():
+                block_index, _, param_name = name.partition(".")
+                if param_name in ("attn.proj.weight", "mlp.fc2.weight"):
+                    param.div_(math.sqrt(2.0 * (int(block_index) + 1)))
+        utils.initialize_2d_sine_cosine_positional_embedding(
+            pos_embedding=self.decoder.pos_embed, num_prefix_tokens=0
+        )
 
     def forward(
         self,
