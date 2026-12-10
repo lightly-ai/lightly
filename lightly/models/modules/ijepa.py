@@ -236,16 +236,21 @@ class IJEPAEncoder(vision_transformer.Encoder):
 
         Args:
             input:
-                Batch of token sequences.
+                Batch of token sequences: the class token followed by the patch
+                tokens.
             idx_keep:
                 Tensor with shape (batch_size, num_tokens_to_keep) where each
-                entry is an index of the token to keep in the respective batch.
-                If specified, only the indexed tokens will be encoded.
+                entry is the index of a patch token to keep in the respective
+                batch. If specified, only the indexed patch tokens will be encoded.
 
         Returns:
-            Batch of encoded output tokens.
+            Batch of encoded patch tokens. The class token is dropped.
         """
         input = input + self.interpolate_pos_encoding(input)
+        # I-JEPA has no class token: drop it so that the patch indices of the masks
+        # (see IJEPAMaskCollator) and of the predictor's positional embedding index
+        # the patch tokens directly.
+        input = input[:, 1:]
         if idx_keep is not None:
             input = utils.apply_masks(input, idx_keep)
         return self.ln(self.layers(self.dropout(input)))
@@ -398,20 +403,21 @@ class IJEPABackbone(vision_transformer.VisionTransformer):
     def forward(
         self, images: torch.Tensor, idx_keep: Optional[torch.Tensor] = None
     ) -> torch.Tensor:
-        """Returns encoded class tokens from a batch of images.
+        """Returns encoded patch tokens from a batch of images.
 
         Args:
             images:
                 Tensor with shape (batch_size, channels, image_size, image_size).
             idx_keep:
                 Tensor with shape (batch_size, num_tokens_to_keep) where each
-                entry is an index of the token to keep in the respective batch.
-                If specified, only the indexed tokens will be passed to the
-                encoder.
+                entry is the index of a patch to keep in the respective batch,
+                as produced by IJEPAMaskCollator. If specified, only the indexed
+                patch tokens will be passed to the encoder.
 
         Returns:
-            Tensor with shape (batch_size, hidden_dim) containing the
-            encoded class token for every image.
+            Tensor with shape (batch_size, num_patches, hidden_dim), or
+            (batch_size, num_tokens_to_keep, hidden_dim) with idx_keep, containing
+            the encoded patch tokens for every image.
         """
         if idx_keep is not None:
             if not isinstance(idx_keep, list):
@@ -423,20 +429,21 @@ class IJEPABackbone(vision_transformer.VisionTransformer):
     def encode(
         self, images: torch.Tensor, idx_keep: Optional[torch.Tensor] = None
     ) -> torch.Tensor:
-        """Returns encoded class and patch tokens from images.
+        """Returns encoded patch tokens from images.
 
         Args:
             images:
                 Tensor with shape (batch_size, channels, image_size, image_size).
             idx_keep:
                 Tensor with shape (batch_size, num_tokens_to_keep) where each
-                entry is an index of the token to keep in the respective batch.
-                If specified, only the indexed tokens will be passed to the
+                entry is the index of a patch to keep in the respective batch.
+                If specified, only the indexed patch tokens will be passed to the
                 encoder.
 
         Returns:
-            Tensor with shape (batch_size, sequence_length, hidden_dim)
-            containing the encoded class and patch tokens for every image.
+            Tensor with shape (batch_size, num_patches, hidden_dim), or
+            (batch_size, num_tokens_to_keep, hidden_dim) with idx_keep, containing
+            the encoded patch tokens for every image.
 
         """
         out = self.images_to_tokens(images, prepend_class_token=True)
