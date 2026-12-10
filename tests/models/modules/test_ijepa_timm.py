@@ -99,6 +99,46 @@ class TestIJEPAPredictorTIMM:
             attn_drop_rate=0.0,
         )
 
+    def test_initialization_matches_reference(self) -> None:
+        # Initialization of facebookresearch/ijepa's VisionTransformerPredictor.
+        torch.manual_seed(0)
+        depth, init_std = 4, 0.02
+        predictor = IJEPAPredictorTIMM(
+            num_patches=196,
+            depth=depth,
+            mlp_dim=256,
+            predictor_embed_dim=384,
+            num_heads=6,
+        )
+
+        def assert_std(tensor: Tensor, std: float) -> None:
+            assert tensor.std().item() == pytest.approx(std, rel=0.05)
+            # Truncated at two standard deviations of the unit normal, so |x| <= 2.
+            assert tensor.abs().max().item() <= 2.0
+
+        # The mask token is drawn like the linear weights, not left at zero.
+        assert_std(predictor.decoder.mask_token, std=0.02)
+        for name, module in predictor.named_modules():
+            if isinstance(module, nn.Linear):
+                if module.bias is not None:
+                    assert torch.count_nonzero(module.bias) == 0, name
+                if not name.endswith(("attn.proj", "mlp.fc2")):
+                    assert_std(module.weight, std=init_std)
+            elif isinstance(module, nn.LayerNorm):
+                assert torch.all(module.weight == 1) and torch.all(module.bias == 0)
+        # Each block's output projections are scaled down by sqrt(2 * layer_id).
+        scaled = dict(predictor.decoder.blocks.named_parameters())
+        for layer_id in range(1, depth + 1):
+            scaled_std = init_std / (2.0 * layer_id) ** 0.5
+            assert_std(scaled[f"{layer_id - 1}.attn.proj.weight"], std=scaled_std)
+            assert_std(scaled[f"{layer_id - 1}.mlp.fc2.weight"], std=scaled_std)
+        # The positional embedding stays the fixed sine-cosine embedding.
+        expected_pos_embed = torch.zeros_like(predictor.decoder.pos_embed)
+        utils.initialize_2d_sine_cosine_positional_embedding(
+            pos_embedding=expected_pos_embed, num_prefix_tokens=0
+        )
+        assert torch.equal(predictor.decoder.pos_embed, expected_pos_embed)
+
     @pytest.mark.parametrize("device", ["cpu", "cuda"])
     def test_forward(self, device: str) -> None:
         if not torch.cuda.is_available() and device == "cuda":
