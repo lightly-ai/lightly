@@ -117,8 +117,11 @@ class IJEPAPredictorTIMM(nn.Module):
                 if module.bias is not None:
                     nn.init.zeros_(module.bias)
             elif isinstance(module, nn.LayerNorm):
-                nn.init.ones_(module.weight)
-                nn.init.zeros_(module.bias)
+                # Layer norms built with elementwise_affine=False have no parameters.
+                if module.weight is not None:
+                    nn.init.ones_(module.weight)
+                if module.bias is not None:
+                    nn.init.zeros_(module.bias)
         with torch.no_grad():
             for name, param in self.decoder.blocks.named_parameters():
                 block_index, _, param_name = name.partition(".")
