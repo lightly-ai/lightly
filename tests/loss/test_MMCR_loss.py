@@ -60,6 +60,18 @@ class TestMMCRLoss:
             MMCRLoss(gather_distributed=True)
         mock_is_available.assert_called_once()
 
+    def test__gather_distributed_without_process_group(self) -> None:
+        # Without an initialized process group, gathering is a no-op.
+        assert not dist.is_initialized()
+        torch.manual_seed(0)
+        online = torch.randn(8, 2, 32)
+        momentum = torch.randn(8, 2, 32)
+
+        loss = MMCRLoss(gather_distributed=True)(online, momentum)
+        loss_ref = MMCRLoss(gather_distributed=False)(online, momentum)
+
+        assert torch.allclose(loss, loss_ref)
+
     def test__loss_matches_reference_loss(self) -> None:
         torch.manual_seed(0)
         online = torch.randn(32, 2, 64)
