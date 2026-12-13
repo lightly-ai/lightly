@@ -171,15 +171,13 @@ def load_embeddings(path: str) -> Tuple[NDArray[np.float64], List[int], List[str
     embeddings = []
     with open(path, "r", newline="") as csv_file:
         reader = csv.reader(csv_file, delimiter=",")
-        for i, row in enumerate(reader):
-            # skip header
-            if i == 0:
-                continue
-            #  read filenames and labels
+        header = next(reader)
+        labels_idx = header.index("labels")
+        embedding_mask = [col.startswith("embedding_") for col in header[:labels_idx]]
+        for row in reader:
             filenames.append(row[0])
-            labels.append(int(row[-1]))
-            # read embeddings
-            embeddings.append(row[1:-1])
+            labels.append(int(row[labels_idx]))
+            embeddings.append(list(compress(row, embedding_mask)))
 
     embedding_array = np.array(embeddings).astype(np.float64)
     return embedding_array, labels, filenames
