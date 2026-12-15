@@ -45,8 +45,9 @@ Good to Know
 - **No regularizer**: an encoder that cannot move cannot collapse, so the
   SIGReg term of :ref:`LeWM <lewm>` is unnecessary here. The predictor still has
   to learn the dynamics from the frozen features.
-- **No per-patch positional embedding**: DINOv2 patch tokens already carry their
-  position, so the predictor adds a positional embedding per frame only.
+- **Per-(frame, patch) positional embedding**: the predictor accepts
+  ``num_patches`` (default ``1``; set to ``256`` in the DINO-WM example) and
+  learns a positional embedding per ``(frame, patch)`` token.
 - **Decoder optional**: a pixel decoder is only used to visualize a rollout and
   is not part of the prediction the planner reads.
 

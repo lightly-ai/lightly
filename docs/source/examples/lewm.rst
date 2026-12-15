@@ -60,12 +60,12 @@ One token per patch
 -------------------
 
 The predictor also reads patch embeddings of shape ``(B, T, P, D)`` and returns
-``(B, T, P, D)``. ``P`` is taken from the input, so one predictor accepts any
-patch count. This is what a frozen encoder such as DINOv2 needs: its CLS token
-drops the spatial detail that planning uses, so a world model built on it reads
-every patch token. The causal mask stays frame-level -- a patch sees every patch
-of its own and earlier frames, never a later frame -- and the positional
-embedding is per frame, shared by the patches of that frame.
+``(B, T, P, D)`` when configured with ``num_patches=P`` (default ``1`` for
+frame-level input). This is what a frozen encoder such as DINOv2 needs: its CLS
+token drops the spatial detail that planning uses, so a world model built on it
+reads every patch token. The causal mask stays frame-level -- a patch sees every
+patch of its own and earlier frames, never a later frame -- and ``pos_embed``
+learns one positional embedding per ``(frame, patch)`` token.
 
 The action embedding stays per frame in both forms. ``action_conditioning``
 selects how it reaches the transformer:

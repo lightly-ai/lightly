@@ -179,16 +179,18 @@ class LatentDynamicsPredictor(nn.Module):
     A frame is normally one token, an embedding of shape ``(B, T, input_dim)``.
     Passing ``(B, T, P, input_dim)`` instead reads one token per patch, which a
     frozen encoder such as DINOv2 needs because its CLS token drops the spatial
-    detail that planning uses. The patch tokens of a frame share its positional
-    embedding, and the causal mask stays frame-level: a patch sees every patch of
-    its own and earlier frames. A patch-level prediction has shape
-    ``(B, T, P, output_dim)``.
+    detail that planning uses. Every ``(frame, patch)`` token learns its own
+    positional embedding, and the causal mask stays frame-level: a patch sees
+    every patch of its own and earlier frames. A patch-level prediction has
+    shape ``(B, T, P, output_dim)``.
 
     Reference:
         LeWorldModel, 2026, https://arxiv.org/abs/2603.19312
+        DINO-WM, 2024, https://arxiv.org/abs/2411.04983
 
     Attributes:
         num_frames: Maximum number of frames in the context window.
+        num_patches: Number of tokens per frame expected by ``forward``.
         input_dim: Dimension of an input token.
         output_dim: Dimension of a predicted token.
         conditional: Whether the predictor conditions on actions.
@@ -218,6 +220,7 @@ class LatentDynamicsPredictor(nn.Module):
         >>> # One token per patch, with the action concatenated onto every token:
         >>> predictor = LatentDynamicsPredictor(
         ...     num_frames=4,
+        ...     num_patches=256,
         ...     input_dim=192,
         ...     hidden_dim=384,
         ...     depth=6,
@@ -236,6 +239,7 @@ class LatentDynamicsPredictor(nn.Module):
         hidden_dim: int,
         depth: int,
         num_heads: int,
+        num_patches: int = 1,
         output_dim: int | None = None,
         mlp_ratio: float = 4.0,
         dropout: float = 0.0,
@@ -256,14 +260,17 @@ class LatentDynamicsPredictor(nn.Module):
             hidden_dim: Width of the transformer.
             depth: Number of transformer blocks.
             num_heads: Number of attention heads.
+            num_patches:
+                Number of patch tokens per frame. Defaults to ``1`` for
+                frame-level inputs.
             output_dim: Dimension of the output. Defaults to ``input_dim``.
             mlp_ratio: Width of the block MLP relative to ``hidden_dim``.
             dropout: Dropout probability inside the transformer.
             conditional:
-                If True (default), the predictor conditions each block on an
-                action embedding via AdaLN-Zero, and ``forward`` requires
-                ``action_emb``. If False, the predictor takes no actions and its
-                blocks are plain transformer blocks.
+                If True (default), the predictor conditions on an action
+                embedding according to ``action_conditioning`` and ``forward``
+                requires ``action_emb``. If False, the predictor takes no actions
+                and its blocks are plain transformer blocks.
             action_conditioning:
                 How ``action_emb`` reaches the transformer when ``conditional``
                 is True. ``"adaln"`` (default) modulates every block per frame.
@@ -283,6 +290,8 @@ class LatentDynamicsPredictor(nn.Module):
             )
         if num_frames <= 0:
             raise ValueError("num_frames must be a positive integer.")
+        if num_patches <= 0:
+            raise ValueError("num_patches must be a positive integer.")
         if hidden_dim % num_heads != 0:
             raise ValueError(
                 f"hidden_dim ({hidden_dim}) must be divisible by num_heads "
@@ -295,6 +304,7 @@ class LatentDynamicsPredictor(nn.Module):
             )
 
         self.num_frames = num_frames
+        self.num_patches = num_patches
         self.input_dim = input_dim
         self.output_dim = output_dim if output_dim is not None else input_dim
         self.conditional = conditional
@@ -317,8 +327,10 @@ class LatentDynamicsPredictor(nn.Module):
             nn.Linear(input_dim, hidden_dim) if blocks_conditional else None
         )
 
-        self.frame_pos_embed = nn.Parameter(torch.zeros(1, num_frames, hidden_dim))
-        nn.init.trunc_normal_(self.frame_pos_embed, std=0.02)
+        self.pos_embed = nn.Parameter(
+            torch.zeros(1, num_frames * num_patches, hidden_dim)
+        )
+        nn.init.trunc_normal_(self.pos_embed, std=0.02)
 
         self.blocks = nn.ModuleList(
             [
@@ -359,7 +371,7 @@ class LatentDynamicsPredictor(nn.Module):
             embeddings:
                 Frame embeddings of shape ``(B, T, input_dim)``, or patch
                 embeddings of shape ``(B, T, P, input_dim)`` with one token per
-                patch. ``P`` is read from the input shape.
+                patch. ``P`` must match ``num_patches``.
             action_emb:
                 Action embeddings of shape ``(B, T, input_dim)``, required when
                 the predictor is conditional and ``None`` otherwise. They carry
@@ -392,6 +404,11 @@ class LatentDynamicsPredictor(nn.Module):
                 f"embeddings have {num_frames} frames, but the predictor "
                 f"context window is {self.num_frames}."
             )
+        if num_patches != self.num_patches:
+            raise ValueError(
+                f"embeddings have {num_patches} patches per frame, but the "
+                f"predictor was configured with num_patches={self.num_patches}."
+            )
 
         if self.conditional:
             if action_emb is None:
@@ -399,9 +416,12 @@ class LatentDynamicsPredictor(nn.Module):
                     "action_emb is required for a conditional predictor "
                     "(conditional=True)."
                 )
-            if action_emb.shape[:2] != (batch_size, num_frames):
+            if action_emb.ndim != 3 or action_emb.shape[:2] != (
+                batch_size,
+                num_frames,
+            ):
                 raise ValueError(
-                    "action_emb must have shape (B, T, D) matching embeddings, "
+                    "action_emb must have shape (B, T, input_dim) matching embeddings, "
                     f"got {tuple(action_emb.shape)} and {tuple(embeddings.shape)}."
                 )
             cond = (
@@ -415,8 +435,8 @@ class LatentDynamicsPredictor(nn.Module):
                 )
             cond = None
 
-        # Flatten the patches of a frame into the token sequence. The positional
-        # embedding is per frame, so every patch of a frame shares it.
+        # Flatten the patches of a frame into the token sequence; positional
+        # embeddings are learned per (frame, patch) token across the sequence.
         if is_patch_level:
             x = embeddings.reshape(batch_size, num_frames * num_patches, self.input_dim)
         else:
@@ -431,9 +451,7 @@ class LatentDynamicsPredictor(nn.Module):
         else:
             x = self.input_proj(x)
 
-        x = x + self.frame_pos_embed[:, :num_frames].repeat_interleave(
-            num_patches, dim=1
-        )
+        x = x + self.pos_embed[:, : num_frames * num_patches]
         if not self.causal:
             attn_mask = None
         elif is_patch_level:

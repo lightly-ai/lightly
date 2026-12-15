@@ -111,6 +111,7 @@ class DinoWM(Module):
         # this is the DINO-WM conditioning the predictor supports.
         self.predictor = LatentDynamicsPredictor(
             num_frames=num_frames,
+            num_patches=num_patches,
             input_dim=embed_dim,
             hidden_dim=384,
             depth=4,
