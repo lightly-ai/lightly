@@ -142,6 +142,23 @@ class TestEmbeddingsIO:
             )
 
 
+def test_load_embeddings_with_extra_columns(tmp_path: Path) -> None:
+    path = tmp_path / "embeddings.csv"
+    path.write_text(
+        "filenames,embedding_0,masked,embedding_1,labels,selected\n"
+        "image_0.jpg,3.4,1,0.23,7,0\n"
+        "image_1.jpg,5.6,0,0.78,4,1\n"
+    )
+    original = path.read_bytes()
+
+    embeddings, labels, filenames = io.load_embeddings(str(path))
+
+    assert labels == [7, 4]
+    np.testing.assert_array_equal(embeddings, [[3.4, 0.23], [5.6, 0.78]])
+    assert filenames == ["image_0.jpg", "image_1.jpg"]
+    assert path.read_bytes() == original
+
+
 def test_save_and_load_embeddings(tmp_path: Path) -> None:
     embeddings = np.random.rand(2, 32)
     labels = [0, 1]
