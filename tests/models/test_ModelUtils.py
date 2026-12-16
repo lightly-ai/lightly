@@ -103,6 +103,29 @@ class TestMaskReduce:
         assert out_manual.shape == (1, 3, 2)
         assert (out_manual == expected_result2[:, :2]).all()
 
+    def test_pool_masked__unbatched(
+        self, feature_map2: Tensor, mask2: Tensor, expected_result2: Tensor
+    ) -> None:
+        out = pool_masked(feature_map2, mask2, num_cls=3)
+        assert out.shape == (3, 3)
+        assert (out == expected_result2).all()
+
+    # Type ignore because untyped decorator makes function untyped.
+    @pytest.mark.parametrize("batched", [False, True])  # type: ignore[misc]
+    def test_pool_masked__reduce_sum(
+        self, feature_map2: Tensor, mask2: Tensor, batched: bool
+    ) -> None:
+        expected = torch.tensor(
+            [[5.0, 5.0, 0.0], [13.0, 13.0, 0.0], [21.0, 21.0, 0.0]],
+            dtype=torch.float32,
+        )
+        if batched:
+            feature_map2 = feature_map2.unsqueeze(0)
+            mask2 = mask2.unsqueeze(0)
+            expected = expected.unsqueeze(0)
+        out = pool_masked(feature_map2, mask2, num_cls=3, reduce="sum")
+        assert (out == expected).all()
+
     # Type ignore because untyped decorator makes function untyped.
     @pytest.mark.parametrize(
         "feature_map, mask, expected_result",

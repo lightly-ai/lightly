@@ -39,14 +39,18 @@ def pool_masked(
         mask: Integer tensor of shape :math:`(B, H, W)` or :math:`(H, W)` containing the
             integer indices.
         num_cls: The number of classes in the possible masks.
+        reduce: The reduction operation passed to `torch.Tensor.scatter_reduce_`,
+            for example "mean", "sum", "amax" or "amin".
 
     Returns:
         A tensor of shape :math:`(B, C, num_cls)` or :math:`(C, num_cls)`.
     """
     if source.dim() == 3:
-        return _mask_reduce(source, mask, reduce, num_cls)
+        return _mask_reduce(source=source, mask=mask, num_cls=num_cls, reduce=reduce)
     elif source.dim() == 4:
-        return _mask_reduce_batched(source, mask, num_cls)
+        return _mask_reduce_batched(
+            source=source, mask=mask, num_cls=num_cls, reduce=reduce
+        )
     else:
         raise ValueError("source must have 3 or 4 dimensions")
 
