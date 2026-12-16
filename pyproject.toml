@@ -255,7 +255,6 @@ exclude = '''(?x)(
     lightly/cli/crop_cli.py |
     lightly/cli/embed_cli.py |
     lightly/cli/lightly_cli.py |
-    lightly/cli/config/get_config.py |
     lightly/cli/train_cli.py |
     lightly/cli/_cli_simclr.py |
     lightly/data/dataset.py |
