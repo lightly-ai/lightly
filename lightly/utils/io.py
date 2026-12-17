@@ -35,7 +35,7 @@ def check_embeddings(path: str, remove_additional_columns: bool = False) -> None
     Raises:
         RuntimeError
     """
-    with open(path, "r", newline="") as csv_file:
+    with open(path, "r", newline="", encoding="utf-8") as csv_file:
         reader = csv.reader(csv_file, delimiter=",")
         header: List[str] = next(reader)
 
@@ -76,7 +76,7 @@ def check_embeddings(path: str, remove_additional_columns: bool = False) -> None
 
     if remove_additional_columns:
         new_rows = []
-        with open(path, "r", newline="") as csv_file:
+        with open(path, "r", newline="", encoding="utf-8") as csv_file:
             reader = csv.reader(csv_file, delimiter=",")
             header_row = next(reader)
 
@@ -93,7 +93,7 @@ def check_embeddings(path: str, remove_additional_columns: bool = False) -> None
                 # apply mask to only use filenames, embedding_ or labels
                 new_rows.append(list(compress(row, col_mask)))
 
-        with open(path, "w", newline="") as csv_file:
+        with open(path, "w", newline="", encoding="utf-8") as csv_file:
             writer = csv.writer(csv_file, delimiter=",")
             writer.writerows(new_rows)
 
@@ -139,7 +139,7 @@ def save_embeddings(
     header = ["filenames"]
     header = header + [f"embedding_{i}" for i in range(embeddings.shape[-1])]
     header = header + ["labels"]
-    with open(path, "w", newline="") as csv_file:
+    with open(path, "w", newline="", encoding="utf-8") as csv_file:
         writer = csv.writer(csv_file, delimiter=",")
         writer.writerow(header)
         for filename, embedding, label in zip(filenames, embeddings, labels):
@@ -169,7 +169,7 @@ def load_embeddings(path: str) -> Tuple[NDArray[np.float64], List[int], List[str
 
     filenames, labels = [], []
     embeddings = []
-    with open(path, "r", newline="") as csv_file:
+    with open(path, "r", newline="", encoding="utf-8") as csv_file:
         reader = csv.reader(csv_file, delimiter=",")
         for i, row in enumerate(reader):
             # skip header
