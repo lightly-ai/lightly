@@ -1,11 +1,13 @@
 import os
 import shutil
 import tempfile
+from pathlib import Path
 from typing import List, Optional, Tuple
 
 import numpy as np
 import pytest
 import torchvision
+from PIL import Image as PILImageModule
 from PIL.Image import Image
 
 from lightly.data import LightlyDataset
@@ -170,6 +172,30 @@ class TestLightlyDataset:
         dataset = LightlyDataset.from_torch_dataset(dataset_, transform=T.ToTensor())
         assert dataset.transform is not None
         assert dataset.dataset.transform is not None
+
+    def test_dump__from_torch_dataset_with_filenames(self, tmp_path: Path) -> None:
+        dataset = LightlyDataset.from_torch_dataset(
+            torchvision.datasets.FakeData(size=12, image_size=(3, 8, 8))
+        )
+        # "10" sorts before "2" but comes after it in the dataset.
+        dataset.dump(output_dir=str(tmp_path), filenames=["2", "10"])
+
+        assert sorted(os.listdir(tmp_path)) == ["10", "2"]
+        for index in [2, 10]:
+            with PILImageModule.open(tmp_path / str(index)) as image:
+                assert image.tobytes() == dataset[index][0].tobytes()
+
+    def test_dump__from_torch_dataset_with_unknown_filenames(
+        self, tmp_path: Path
+    ) -> None:
+        dataset = LightlyDataset.from_torch_dataset(
+            torchvision.datasets.FakeData(size=12, image_size=(3, 8, 8))
+        )
+        dataset.dump(output_dir=str(tmp_path), filenames=["0_unknown", "3"])
+
+        assert os.listdir(tmp_path) == ["3"]
+        with PILImageModule.open(tmp_path / "3") as image:
+            assert image.tobytes() == dataset[3][0].tobytes()
 
     def test_filenames_dataset_no_samples(self) -> None:
         tmp_dir, folder_names, sample_names = self.create_dataset()
