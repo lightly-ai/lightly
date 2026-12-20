@@ -511,6 +511,22 @@ transforms, so you can start from a method and swap the parts.
 
          <p class="ls-method-tags"><span>ViT</span><span>Tutorial</span></p>
 
+   .. grid-item-card:: DINO-WM
+      :link: dino_wm
+      :link-type: ref
+      :class-item: ls-fam-item ls-family-world
+      :class-card: ls-method-card
+
+      .. rst-class:: ls-method-meta
+
+      World models · 2024
+
+      A latent world model on frozen DINOv2 patch tokens, with the action concatenated onto every token.
+
+      .. raw:: html
+
+         <p class="ls-method-tags"><span>ViT</span></p>
+
 .. toctree::
    :hidden:
 
@@ -522,6 +538,7 @@ transforms, so you can start from a method and swap the parts.
    detcon.rst
    densecl.rst
    dino.rst
+   dino_wm.rst
    dinov2.rst
    fastsiam.rst
    frossl.rst
