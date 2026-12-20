@@ -210,7 +210,7 @@ All methods
 
    .. container:: ls-fam-item ls-family-world
 
-      :ref:`LeWM <lewm>`
+      :ref:`LeWM <lewm>` :ref:`DINO-WM <dino_wm>`
 
 .. rst-class:: ls-section-title
 
@@ -264,6 +264,7 @@ More from Lightly
    :caption: World Models
 
    examples/lewm.rst
+   examples/dino_wm.rst
    tutorials/package/tutorial_lewm.rst
 
 .. toctree::
