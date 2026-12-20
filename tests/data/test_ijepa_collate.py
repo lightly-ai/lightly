@@ -61,3 +61,14 @@ def test_call__allow_overlap() -> None:
 def test_collate_module__removed() -> None:
     with pytest.raises(ImportError):
         import lightly.data.collate  # noqa: F401
+
+
+def test_sample_block_mask__covers_every_patch() -> None:
+    # Blocks can be placed anywhere, including against the last row and column.
+    torch.manual_seed(0)
+    collator = IJEPAMaskCollator(input_size=64, patch_size=16, min_keep=1)
+    covered = torch.zeros(collator.height * collator.width, dtype=torch.bool)
+    for _ in range(200):
+        mask, _ = collator._sample_block_mask(b_size=(2, 2))
+        covered[mask] = True
+    assert covered.all()
