@@ -2,6 +2,15 @@ from __future__ import annotations
 
 import pytest
 import torch
+
+from lightly.utils import dependency
+
+if not dependency.torchvision_vit_available():
+    # We do not use pytest.importorskip on module level because it makes mypy unhappy.
+    pytest.skip(
+        "Torchvision vision transformer is not available", allow_module_level=True
+    )
+
 from torchvision.models import VisionTransformer
 
 from lightly.models.modules.ijepa import IJEPAEncoder
