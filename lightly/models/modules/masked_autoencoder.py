@@ -153,7 +153,9 @@ class MAEEncoder(vision_transformer.Encoder):
             pos_embedding.reshape(1, int(math.sqrt(N)), int(math.sqrt(N)), dim).permute(
                 0, 3, 1, 2
             ),
-            scale_factor=math.sqrt(npatch / N),
+            # An explicit size, because a float scale factor can round down and
+            # give one row and column too few (e.g. a side of 29 instead of 14).
+            size=(int(math.sqrt(npatch)), int(math.sqrt(npatch))),
             mode="bicubic",
         )
         pos_embedding = pos_embedding.permute(0, 2, 3, 1).view(1, -1, dim)
