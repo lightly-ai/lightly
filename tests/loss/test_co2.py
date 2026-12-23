@@ -1,3 +1,5 @@
+from __future__ import annotations
+
 import pytest
 import torch
 
@@ -24,6 +26,22 @@ class TestCO2Regularizer:
 
         l1 = reg(batch_1, batch_2)
         assert l1 > 0
+
+    @pytest.mark.parametrize("memory_bank_size", [0, (16, 32)])
+    def test_forward__backward(self, memory_bank_size: int | tuple[int, int]) -> None:
+        reg = CO2Regularizer(memory_bank_size=memory_bank_size)
+        batch_1 = torch.randn((4, 32), requires_grad=True)
+        batch_2 = torch.randn((4, 32), requires_grad=True)
+
+        loss = reg(batch_1, batch_2)
+        loss.backward()
+
+        # The regularizer must stay attached to the graph, otherwise adding it to
+        # a loss has no effect on training.
+        assert batch_1.grad is not None
+        assert batch_2.grad is not None
+        assert batch_1.grad.abs().sum() > 0
+        assert batch_2.grad.abs().sum() > 0
 
     @pytest.mark.skipif(not torch.cuda.is_available(), reason="No cuda")
     @pytest.mark.parametrize("bsz", range(1, 20))
