@@ -99,7 +99,7 @@ class BaseClassifier(LightningModule, ABC):
         images, targets = batch[0], batch[1]
         predictions = self.forward(images)
         loss = self.criterion(predictions, targets)
-        _, predicted_labels = predictions.topk(max(self.topk))
+        _, predicted_labels = predictions.topk(min(max(self.topk), predictions.size(1)))
         topk = mean_topk_accuracy(predicted_labels, targets, k=self.topk)
 
         return loss, topk
