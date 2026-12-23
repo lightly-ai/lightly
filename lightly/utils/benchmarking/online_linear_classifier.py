@@ -32,7 +32,9 @@ class OnlineLinearClassifier(LightningModule):
         features, targets = batch[0], batch[1]
         predictions = self.forward(features)
         loss = self.criterion(predictions, targets)
-        _, predicted_classes = predictions.topk(max(self.topk))
+        _, predicted_classes = predictions.topk(
+            min(max(self.topk), predictions.size(1))
+        )
         topk = mean_topk_accuracy(predicted_classes, targets, k=self.topk)
         return loss, topk
 
