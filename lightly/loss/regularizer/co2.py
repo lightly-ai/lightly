@@ -105,7 +105,8 @@ class CO2Regularizer(Module):
             # Can't use log_target because of early torch version
             div = self.kl_div(p, torch.exp(q)) + self.kl_div(q, torch.exp(p))
 
-        return torch.tensor(self.alpha * 0.5 * div)
+        loss: Tensor = self.alpha * 0.5 * div
+        return loss
 
     def _get_pseudo_labels(
         self, out0: Tensor, out1: Tensor, negatives: Union[Tensor, None] = None
