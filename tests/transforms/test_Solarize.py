@@ -16,15 +16,17 @@ class TestRandomSolarization:
         assert isinstance(out, Image.Image)
         assert out.size == (w, h)
 
-    def test_pil_matches_imageops_solarize(self) -> None:
+    @pytest.mark.parametrize("threshold", [1, 128, 255])
+    def test_tensor_matches_pil(self, threshold: int) -> None:
         rng = np.random.default_rng(0)
         arr = rng.integers(0, 256, size=(32, 32, 3), dtype=np.uint8)
-        sample = Image.fromarray(arr)
+        solarized = ImageOps.solarize(Image.fromarray(arr), threshold=threshold)
+        expected = torch.from_numpy(np.array(solarized)).permute(2, 0, 1) / 255.0
 
-        out = RandomSolarization(prob=1.0, threshold=128)(sample)
-        expected = ImageOps.solarize(sample, threshold=128)
-        assert isinstance(out, Image.Image)
-        assert np.array_equal(np.asarray(out), np.asarray(expected))
+        sample = torch.from_numpy(arr).permute(2, 0, 1) / 255.0
+        out = RandomSolarization(prob=1.0, threshold=threshold)(sample)
+        assert isinstance(out, torch.Tensor)
+        assert torch.allclose(out, expected, atol=1e-6)
 
     def test_on_uint8_tensor(self) -> None:
         sample = torch.tensor([[[0, 127, 128, 255]]], dtype=torch.uint8)
@@ -42,13 +44,6 @@ class TestRandomSolarization:
         assert out.dtype == torch.float32
         expected = torch.tensor([[[0.0, 127.0 / 255.0, 1.0 - 128.0 / 255.0, 0.0]]])
         assert torch.allclose(out, expected)
-
-    def test_on_float_tensor_with_float_threshold(self) -> None:
-        sample = torch.tensor([[[0.0, 0.4, 0.6, 1.0]]], dtype=torch.float32)
-        out = RandomSolarization(prob=1.0, threshold=0.5)(sample)
-        assert isinstance(out, torch.Tensor)
-        assert out.dtype == torch.float32
-        assert torch.allclose(out, torch.tensor([[[0.0, 0.4, 0.4, 0.0]]]))
 
     def test_prob_zero_returns_original(self) -> None:
         sample = torch.rand(3, 16, 16)

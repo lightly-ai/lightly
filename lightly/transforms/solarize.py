@@ -15,18 +15,17 @@ class RandomSolarization(object):
 
     Utilizes torchvision's functional `solarize` transform. Solarization
     inverts all pixel values above or equal to a threshold (default: 128).
-    When applied to floating-point tensors in `[0, 1]`, integer thresholds or
-    thresholds greater than `1.0` are scaled by `1 / 255`.
+    The threshold is always given in `[0, 255]` and is scaled by `1 / 255` for
+    floating-point tensors, which are expected to be in `[0, 1]`.
 
     Attributes:
         prob:
             Probability to apply the transformation.
         threshold:
-            Threshold for solarization (in `[0, 255]` for PIL/uint8 images, or
-            in `[0.0, 1.0]` when passed as a float for floating-point tensors).
+            Threshold for solarization in `[0, 255]`.
     """
 
-    def __init__(self, prob: float = 0.5, threshold: Union[int, float] = 128):
+    def __init__(self, prob: float = 0.5, threshold: int = 128):
         self.prob = prob
         self.threshold = threshold
 
@@ -43,10 +42,9 @@ class RandomSolarization(object):
         """
         prob = np.random.random_sample()
         if prob < self.prob:
-            threshold: Union[int, float] = self.threshold
+            threshold: float = self.threshold
             if isinstance(sample, Tensor) and sample.is_floating_point():
-                if isinstance(threshold, int) or threshold > 1.0:
-                    threshold = threshold / 255.0
+                threshold = threshold / 255.0
             solarized: Union[Tensor, PILImage] = F.solarize(sample, threshold=threshold)
             return solarized
         return sample
