@@ -88,7 +88,7 @@ while :ref:`dino` uses two global and multiple, smaller local views per image.
 .. note:: If you use the :ref:`lightly-command-line-tool` you have access to all SimCLR
   augmentations. You find the default parameters here: :ref:`ref-cli-config-default`. 
 
-.. note:: Since **solarization** and **random rotations** by 90 degrees are not supported
+.. note:: Since **random rotations** by 90 degrees are not supported
   in Torchvision, we added them to the :py:mod:`~lightly.transforms` module as well.
 
 
