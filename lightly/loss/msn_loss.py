@@ -42,9 +42,15 @@ def sharpen(probabilities: Tensor, temperature: float) -> Tensor:
     Returns:
         Probabilities tensor with shape (batch_size, dim).
     """
-    probabilities = probabilities ** (1.0 / temperature)
-    probabilities /= torch.sum(probabilities, dim=1, keepdim=True)
-    return probabilities
+    dtype = probabilities.dtype
+    if dtype in (torch.float16, torch.bfloat16):
+        probabilities = probabilities.float()
+
+    # Row scaling cancels during normalization. A maximum of one keeps at
+    # least one entry from underflowing when the exponent is large.
+    scaled = probabilities / probabilities.amax(dim=1, keepdim=True)
+    sharpened = scaled.pow(1.0 / temperature)
+    return (sharpened / sharpened.sum(dim=1, keepdim=True)).to(dtype=dtype)
 
 
 @torch.no_grad()
