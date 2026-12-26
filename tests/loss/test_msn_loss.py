@@ -65,6 +65,45 @@ class TestMSNLoss:
         # max probabilities should be higher for lower temperature
         assert torch.all(p0.max(dim=1)[0] < p1.max(dim=1)[0])
 
+    @pytest.mark.parametrize(
+        "dtype, temperature",
+        [
+            (torch.float16, 0.25),
+            (torch.bfloat16, 0.05),
+            (torch.float32, 0.05),
+            (torch.float64, 0.005),
+        ],
+    )
+    def test_sharpen_small_probabilities(
+        self, dtype: torch.dtype, temperature: float
+    ) -> None:
+        probabilities = torch.full((2, 256), 1 / 256, dtype=dtype)
+        probabilities[1, 0] = 0
+        probabilities[1, 1] = 2 / 256
+
+        actual = msn_loss.sharpen(probabilities, temperature=temperature)
+        expected = F.softmax(probabilities.double().log() / temperature, dim=1)
+        torch.testing.assert_close(actual, expected.to(dtype))
+        assert actual[1, 0] == 0
+
+    def test_low_temperature_loss_and_gradient(self) -> None:
+        # Each target is equally similar to all 16 prototypes. Raising 1/16
+        # to the 40th power directly would underflow in float32.
+        anchors = torch.eye(2, 16, requires_grad=True)
+        criterion = MSNLoss(temperature=1.0, regularization_weight=0.0)
+        loss = criterion(
+            anchors=anchors,
+            targets=torch.ones_like(anchors),
+            prototypes=torch.eye(16),
+            target_sharpen_temperature=0.025,
+        )
+        expected = -F.log_softmax(F.normalize(anchors, dim=1), dim=1).mean()
+        torch.testing.assert_close(loss, expected)
+        torch.testing.assert_close(
+            torch.autograd.grad(loss, anchors)[0],
+            torch.autograd.grad(expected, anchors)[0],
+        )
+
     def test_sinkhorn(self) -> None:
         torch.manual_seed(0)
         prob = torch.rand((8, 10))
