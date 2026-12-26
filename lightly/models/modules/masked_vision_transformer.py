@@ -195,7 +195,7 @@ class MaskedVisionTransformer(ABC, Module):
             )
 
         # add positional encoding
-        tokens = self.add_pos_embed(tokens)
+        tokens = self._add_pos_embed_for_images(tokens=tokens, images=images)
 
         if idx_keep is not None:
             tokens = utils.get_at_index(tokens, idx_keep)
@@ -249,3 +249,21 @@ class MaskedVisionTransformer(ABC, Module):
             Tensor after adding positional embeddings, with the same shape as the input.
         """
         ...
+
+    def _add_pos_embed_for_images(self, tokens: Tensor, images: Tensor) -> Tensor:
+        """Adds positional embeddings to the tokens created from the images.
+
+        Override this method if the positional embeddings depend on the image size.
+
+        Args:
+            tokens:
+                Tensor with shape (batch_size, sequence_length, embed_dim) containing
+                the input tokens. Must include prefix tokens.
+            images:
+                Tensor with shape (batch_size, channels, image_height, image_width)
+                from which the tokens were created.
+
+        Returns:
+            Tensor after adding positional embeddings, with the same shape as tokens.
+        """
+        return self.add_pos_embed(tokens)

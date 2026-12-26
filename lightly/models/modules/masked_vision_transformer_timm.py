@@ -162,21 +162,30 @@ class MaskedVisionTransformerTIMM(MaskedVisionTransformer):
             x = torch.cat(prefix_tokens + [x], dim=1)
         return x
 
-    def add_pos_embed(self, x: Tensor) -> Tensor:
+    def add_pos_embed(
+        self, x: Tensor, grid_size: Optional[Tuple[int, int]] = None
+    ) -> Tensor:
+        """Adds positional embeddings to the input tokens.
+
+        Args:
+            x:
+                Tensor with shape (batch_size, sequence_length, embed_dim) containing
+                the input tokens. Must include prefix tokens.
+            grid_size:
+                Height and width of the patch grid. Only used if the ViT has
+                dynamic_img_size=True. A square grid is assumed if None.
+
+        Returns:
+            Tensor after adding positional embeddings, with the same shape as the input.
+        """
         x_prefix = x[:, : self.vit.num_prefix_tokens, :]
         x = x[:, self.vit.num_prefix_tokens :, :]
         if self.vit.dynamic_img_size:
             x = x.transpose(1, 2)  # NLC -> NCL
-            total_size = torch.numel(x)
-            batch_size = x.size(0)
-            num_channels = x.size(1)
-            grid_size = int(math.sqrt(total_size / (batch_size * num_channels)))
-            x = x.view(
-                x.size(0),
-                x.size(1),
-                grid_size,
-                grid_size,
-            )  # NCL -> NCHW
+            if grid_size is None:
+                side = int(math.sqrt(x.size(2)))
+                grid_size = (side, side)
+            x = x.view(x.size(0), x.size(1), *grid_size)  # NCL -> NCHW
 
             # NCHW -> NHWC
             x = x.permute(0, 2, 3, 1)
@@ -184,6 +193,7 @@ class MaskedVisionTransformerTIMM(MaskedVisionTransformer):
             pos_embed = resample_abs_pos_embed(
                 self.vit.pos_embed,
                 (H, W),
+                old_size=self.vit.patch_embed.grid_size,
                 num_prefix_tokens=(
                     0 if self.vit.no_embed_class else self.vit.num_prefix_tokens
                 ),
@@ -203,6 +213,29 @@ class MaskedVisionTransformerTIMM(MaskedVisionTransformer):
             x = x + pos_embed
         out: Tensor = self.vit.pos_drop(x)
         return out
+
+    def _add_pos_embed_for_images(self, tokens: Tensor, images: Tensor) -> Tensor:
+        if self.vit.dynamic_img_size:
+            grid_size = self._get_grid_size(images)
+            # The grid shape cannot be recovered from the number of tokens if the grid
+            # is not square.
+            if grid_size[0] != grid_size[1]:
+                return self.add_pos_embed(tokens, grid_size=grid_size)
+        return self.add_pos_embed(tokens)
+
+    def _get_grid_size(self, images: Tensor) -> Tuple[int, int]:
+        """Returns the height and width of the patch grid for the images."""
+        height, width = images.shape[-2:]
+        patch_embed = self.vit.patch_embed
+        if hasattr(patch_embed, "dynamic_feat_size"):
+            grid_height, grid_width = patch_embed.dynamic_feat_size((height, width))
+            return grid_height, grid_width
+        # dynamic_feat_size is not available in timm<1.0.3.
+        patch_height, patch_width = patch_embed.patch_size
+        if patch_embed.dynamic_img_pad:
+            height += patch_height - 1
+            width += patch_width - 1
+        return height // patch_height, width // patch_width
 
     def _initialize_weights(self) -> None:
         # Initialize the patch embedding layer like a linear layer instead of conv
