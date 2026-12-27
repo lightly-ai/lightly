@@ -137,7 +137,7 @@ def invariance_loss(x: Tensor, y: Tensor) -> Tensor:
     Returns:
         The computed VICReg invariance loss.
     """
-    return F.mse_loss(_upcast(x), _upcast(y))
+    return F.mse_loss(input=_upcast(x), target=_upcast(y))
 
 
 def variance_loss(x: Tensor, eps: float = 0.0001) -> Tensor:
