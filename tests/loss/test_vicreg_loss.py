@@ -8,6 +8,7 @@ from torch import Tensor
 from torch import distributed as dist
 
 from lightly.loss import VICRegLoss
+from lightly.loss.vicreg_loss import covariance_loss
 
 
 class TestVICRegLoss:
@@ -25,6 +26,57 @@ class TestVICRegLoss:
         with pytest.raises(ValueError):
             VICRegLoss(gather_distributed=True)
         mock_is_available.assert_called_once()
+
+    @pytest.mark.skipif(
+        tuple(int(x) for x in torch.__version__.split(".")[:2]) < (2, 3),
+        reason="CPU float16 autocast requires PyTorch 2.3 or newer.",
+    )
+    @pytest.mark.parametrize(
+        ("input_dtype", "autocast_dtype"),
+        [
+            (torch.float32, torch.float16),
+            (torch.float16, torch.float16),
+            (torch.bfloat16, torch.bfloat16),
+        ],
+    )
+    def test_forward__autocast_covariance(
+        self, input_dtype: torch.dtype, autocast_dtype: torch.dtype
+    ) -> None:
+        """Check the covariance penalty and its gradient against float32."""
+        # Each unnormalized cross-product is 1024 * 8**2 = 65536, just above
+        # the float16 range. The other two loss terms are zero for these views.
+        x = torch.tensor([[8.0, 8.0], [-8.0, -8.0]]).repeat(512, 1).requires_grad_()
+        expected = _reference_vicreg_loss(x, x)
+        (expected_grad,) = torch.autograd.grad(expected, x)
+
+        features = x.to(dtype=input_dtype)
+        with torch.autocast(device_type="cpu", dtype=autocast_dtype):
+            loss = VICRegLoss()(features, features)
+        (grad,) = torch.autograd.grad(loss, features)
+
+        assert torch.isfinite(loss)
+        assert torch.isfinite(grad).all()
+        torch.testing.assert_close(loss, expected)
+        torch.testing.assert_close(grad, expected_grad.to(dtype=input_dtype))
+
+    def test_forward__half_without_autocast(self) -> None:
+        # The mean squared difference overflows in float16 even though the
+        # correct loss and gradients are finite in float32.
+        x = torch.tensor([[256.0, 1.0], [256.0, -1.0]], requires_grad=True)
+        y = torch.zeros_like(x)
+        loss_fn = VICRegLoss()
+        expected = loss_fn(x, y)
+        (expected_grad,) = torch.autograd.grad(expected, x)
+        features = x.half()
+        loss = loss_fn(features, y.half())
+        (grad,) = torch.autograd.grad(loss, features)
+        torch.testing.assert_close(loss, expected)
+        torch.testing.assert_close(grad, expected_grad.half())
+
+    def test_covariance_loss__center_in_float32(self) -> None:
+        # These values are representable in bfloat16, but their mean is not.
+        x = torch.tensor([[32.0, 32.0], [32.25, 32.25]], dtype=torch.bfloat16)
+        torch.testing.assert_close(covariance_loss(x), covariance_loss(x.float()))
 
     # Old tests in unittest style, please add new tests to TestVICRegLoss using pytest.
     def test_forward_pass(self) -> None:
