@@ -132,7 +132,8 @@ class VICRegLLoss(Module):
 
         Returns:
             Weighted sum of the global and local loss, calculated as:
-            `self.alpha * global_loss + (1-self.alpha) * local_loss`.
+            `self.alpha * global_loss + (1-self.alpha) * local_loss`. For float16
+            and bfloat16 features, losses are accumulated in float32.
 
         Raises:
             ValueError: If the lengths of global_view_features and global_view_grids are not the same.
@@ -223,7 +224,7 @@ class VICRegLLoss(Module):
         Returns:
             The computed invariance loss from global features.
         """
-        loss = global_view_features[0][0].new_zeros(1)
+        loss = _loss_accumulator(global_view_features[0][0])
         loss_count = loss.new_zeros(1)
 
         # Compute invariance loss between global views
@@ -261,7 +262,7 @@ class VICRegLLoss(Module):
         if local_view_features is not None:
             view_features = view_features + list(local_view_features)
 
-        var_loss = global_view_features[0][0].new_zeros(1)
+        var_loss = _loss_accumulator(global_view_features[0][0])
         cov_loss = var_loss.new_zeros(1)
         loss_count = var_loss.new_zeros(1)
         for global_features, _ in view_features:
@@ -311,7 +312,7 @@ class VICRegLLoss(Module):
         Returns:
             The computed loss from local features based on nearest neighbor matching.
         """
-        loss = global_view_features[0][0].new_zeros(1)
+        loss = _loss_accumulator(global_view_features[0][0])
         loss_count = loss.new_zeros(1)
 
         # Compute the loss for global views
@@ -496,3 +497,9 @@ class VICRegLLoss(Module):
         return utils.nearest_neighbors(  # type: ignore[no-any-return]
             input_features, candidate_features, distances, num_matches
         )
+
+
+def _loss_accumulator(features: Tensor) -> Tensor:
+    """Keep sums in at least float32 before averaging across views."""
+    dtype = torch.promote_types(type1=features.dtype, type2=torch.float32)
+    return features.new_zeros(size=(1,), dtype=dtype)
