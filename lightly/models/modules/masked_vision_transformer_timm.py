@@ -61,6 +61,7 @@ class MaskedVisionTransformerTIMM(MaskedVisionTransformer):
             pos_embedding=self.vit.pos_embed,
             strategy=pos_embed_initialization,
             num_prefix_tokens=self.vit.num_prefix_tokens,
+            grid_size=self.vit.patch_embed.grid_size,
         )
 
         self.antialias = antialias

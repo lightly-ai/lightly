@@ -1249,6 +1249,7 @@ def initialize_positional_embedding(
     pos_embedding: Parameter,
     strategy: str,
     num_prefix_tokens: int,
+    grid_size: Optional[Tuple[int, int]] = None,
 ) -> None:
     """Initializes the positional embedding with the given strategy.
 
@@ -1263,6 +1264,9 @@ def initialize_positional_embedding(
         num_prefix_tokens:
             Number of prefix tokens in the positional embedding. This includes the class
             token.
+        grid_size:
+            Height and width of the patch grid. Only used by the 'sincos' strategy. A
+            square grid is assumed if None.
 
     Raises:
         ValueError: If an invalid strategy is provided.
@@ -1283,6 +1287,7 @@ def initialize_positional_embedding(
         initialize_2d_sine_cosine_positional_embedding(
             pos_embedding=pos_embedding,
             num_prefix_tokens=num_prefix_tokens,
+            grid_size=grid_size,
         )
     elif strategy == "skip":
         return
@@ -1307,6 +1312,7 @@ def initialize_2d_sine_cosine_positional_embedding(
     pos_embedding: Parameter,
     has_class_token: bool = True,
     num_prefix_tokens: Optional[int] = None,
+    grid_size: Optional[Tuple[int, int]] = None,
 ) -> None:
     """Initializes a positional embedding in-place with a fixed 2D sine-cosine embedding.
 
@@ -1321,10 +1327,14 @@ def initialize_2d_sine_cosine_positional_embedding(
         num_prefix_tokens:
             Number of prefix tokens (e.g. class or register tokens). Overrides
             has_class_token when set.
+        grid_size:
+            Height and width of the patch grid. A square grid is assumed if None.
     """
     n_prefix = int(has_class_token) if num_prefix_tokens is None else num_prefix_tokens
     _, seq_length, hidden_dim = pos_embedding.shape
-    grid_size = int((seq_length - n_prefix) ** 0.5)
+    if grid_size is None:
+        side = int((seq_length - n_prefix) ** 0.5)
+        grid_size = (side, side)
     sine_cosine_embedding = get_2d_sine_cosine_positional_embedding(
         embed_dim=hidden_dim,
         grid_size=grid_size,
@@ -1339,7 +1349,7 @@ def initialize_2d_sine_cosine_positional_embedding(
 
 def get_2d_sine_cosine_positional_embedding(
     embed_dim: int,
-    grid_size: int,
+    grid_size: Union[int, Tuple[int, int]],
     cls_token: bool = True,
     num_prefix_tokens: Optional[int] = None,
 ) -> NDArray[np.float32]:
@@ -1351,7 +1361,7 @@ def get_2d_sine_cosine_positional_embedding(
         embed_dim:
             Embedding dimension.
         grid_size:
-            Height and width of the grid.
+            Height and width of the grid. An integer creates a square grid.
         cls_token:
             If True, a single zero positional embedding for the class token is
             prepended. Ignored if num_prefix_tokens is set.
@@ -1360,16 +1370,19 @@ def get_2d_sine_cosine_positional_embedding(
             with multiple class or register tokens. Overrides cls_token.
 
     Returns:
-        Positional embedding with shape (num_prefix + grid_size * grid_size, embed_dim)
+        Positional embedding with shape (num_prefix + grid_height * grid_width, embed_dim)
         where num_prefix is num_prefix_tokens if set, else int(cls_token).
     """
     n_prefix = int(cls_token) if num_prefix_tokens is None else num_prefix_tokens
-    grid_h = np.arange(grid_size, dtype=np.float32)
-    grid_w = np.arange(grid_size, dtype=np.float32)
+    if not isinstance(grid_size, tuple):
+        grid_size = (grid_size, grid_size)
+    grid_height, grid_width = grid_size
+    grid_h = np.arange(grid_height, dtype=np.float32)
+    grid_w = np.arange(grid_width, dtype=np.float32)
     grid = np.meshgrid(grid_w, grid_h)  # here w goes first
     grid = np.stack(grid, axis=0)
 
-    grid = grid.reshape([2, 1, grid_size, grid_size])
+    grid = grid.reshape([2, 1, grid_height, grid_width])
     pos_embed = get_2d_sine_cosine_positional_embedding_from_grid(embed_dim, grid)
     if n_prefix > 0:
         pos_embed = np.concatenate([np.zeros([n_prefix, embed_dim]), pos_embed], axis=0)

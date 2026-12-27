@@ -17,6 +17,7 @@ from timm.layers import resample_abs_pos_embed
 from timm.models import _manipulate
 from timm.models.vision_transformer import VisionTransformer
 
+from lightly.models import utils
 from lightly.models.modules import masked_vision_transformer_timm
 from lightly.models.modules.masked_vision_transformer_timm import (
     MaskedVisionTransformerTIMM,
@@ -166,6 +167,32 @@ class TestMaskedVisionTransformerTIMM(MaskedVisionTransformerTest):
         torch.testing.assert_close(tokens, expected)
         torch.testing.assert_close(tokens_keep[0], expected[0, [0, 2]])
         torch.testing.assert_close(tokens_keep[1], expected[1, [1, 3]])
+
+    @pytest.mark.parametrize("img_size", [(32, 128), (128, 32), (64, 128)])
+    def test_preprocess__non_square_vit_sincos(self, img_size: Tuple[int, int]) -> None:
+        vit = VisionTransformer(
+            img_size=img_size,
+            patch_size=32,
+            depth=1,
+            num_heads=1,
+            embed_dim=32,
+            dynamic_img_size=True,
+        )
+        model = MaskedVisionTransformerTIMM(vit=vit)
+        grid_size = (img_size[0] // 32, img_size[1] // 32)
+        sincos = utils.get_2d_sine_cosine_positional_embedding(
+            embed_dim=32, grid_size=grid_size
+        )
+        pos_embed = torch.from_numpy(sincos).float().unsqueeze(0)
+        torch.testing.assert_close(model.vit.pos_embed, Parameter(pos_embed))
+
+        # Square images must use the same grid when the embedding is resampled.
+        images = torch.rand(2, 3, 96, 96)
+        expected = model.prepend_prefix_tokens(model.images_to_tokens(images))
+        expected = expected + resample_abs_pos_embed(
+            pos_embed, new_size=[3, 3], old_size=list(grid_size)
+        )
+        torch.testing.assert_close(model.preprocess(images), expected)
 
     @pytest.mark.parametrize("method_name", ["encode", "forward_intermediates"])
     def test_gradient_checkpointing(
