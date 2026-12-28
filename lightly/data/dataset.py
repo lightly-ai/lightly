@@ -1,10 +1,10 @@
 # Copyright (c) 2020. Lightly AG and its affiliates.
 # All Rights Reserved
 
-import bisect
 import os
 import shutil
 import tempfile
+import warnings
 from typing import Any, Callable, Dict, List, Optional, Union
 
 import torchvision.datasets as datasets
@@ -202,6 +202,7 @@ class LightlyDataset:
                 Output directory where the image is stored.
             filenames:
                 Filenames of the images to store. If None, stores all images.
+                Filenames that are not in the dataset are skipped with a warning.
             format:
                 Image format. Can be any pillow image format (png, jpg, ...).
                 By default we try to use the same format as the input data. If
@@ -216,26 +217,37 @@ class LightlyDataset:
         os.makedirs(output_dir, exist_ok=True)
 
         # dump all the files if no filenames were passed, otherwise dump only
-        # the ones referenced in the list
-        if filenames is None:
-            indices = [i for i in range(self.__len__())]
-            filenames = self.get_filenames()
-        else:
-            indices = []
-            filenames = sorted(filenames)
-            all_filenames = self.get_filenames()
-            for index, filename in enumerate(all_filenames):
-                filename_index = bisect.bisect_left(filenames, filename)
-                # make sure the filename exists in filenames
-                if (
-                    filename_index < len(filenames)
-                    and filenames[filename_index] == filename
-                ):
-                    indices.append(index)
+        # the ones referenced in the list. Each index stays paired with its own
+        # filename.
+        indices_and_filenames = list(enumerate(self.get_filenames()))
+        if filenames is not None:
+            filenames_to_dump = set(filenames)
+            indices_and_filenames = [
+                (index, filename)
+                for index, filename in indices_and_filenames
+                if filename in filenames_to_dump
+            ]
+            missing_filenames = filenames_to_dump.difference(
+                filename for _, filename in indices_and_filenames
+            )
+            if missing_filenames:
+                examples = sorted(missing_filenames, key=str)[:5]
+                warnings.warn(
+                    f"Skipping {len(missing_filenames)} filenames that are not in "
+                    f"the dataset, for example: {examples}"
+                )
 
         # dump images
-        for i, filename in zip(indices, filenames):
-            _dump_image(self.dataset, output_dir, filename, i, fmt=format)
+        for i, filename in indices_and_filenames:
+            self._dump_image_at_index(
+                output_dir=output_dir, filename=filename, index=i, fmt=format
+            )
+
+    def _dump_image_at_index(
+        self, output_dir: str, filename: str, index: int, fmt: Optional[str]
+    ) -> None:
+        """Saves the image at index to the output directory as filename."""
+        _dump_image(self.dataset, output_dir, filename, index, fmt=fmt)
 
     def get_filepath_from_filename(self, filename: str, image: Image = None):
         """Returns the filepath given the filename of the image
