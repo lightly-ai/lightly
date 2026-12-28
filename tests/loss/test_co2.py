@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import pytest
 import torch
+import torch.nn.functional as F
 
 from lightly.loss.regularizer import CO2Regularizer
 
@@ -26,6 +27,22 @@ class TestCO2Regularizer:
 
         l1 = reg(batch_1, batch_2)
         assert l1 > 0
+
+    def test_forward__reference(self) -> None:
+        torch.manual_seed(0)
+        alpha, temperature = 0.7, 0.2
+        batch_1 = torch.randn((4, 32))
+        batch_2 = torch.randn((4, 32))
+        reg = CO2Regularizer(alpha=alpha, t_consistency=temperature)
+
+        loss = reg(batch_1, batch_2)
+
+        similarity = F.normalize(batch_1, dim=1) @ F.normalize(batch_2, dim=1).T
+        p = torch.softmax(similarity / temperature, dim=1)
+        q = torch.softmax(similarity.T / temperature, dim=1)
+        # KL(p || q) + KL(q || p) = sum((p - q) * (log(p) - log(q)))
+        divergence = ((p - q) * (p.log() - q.log())).sum(dim=1).mean()
+        assert torch.allclose(loss, alpha * 0.5 * divergence)
 
     @pytest.mark.parametrize("memory_bank_size", [0, (16, 32)])
     def test_forward__backward(self, memory_bank_size: int | tuple[int, int]) -> None:
