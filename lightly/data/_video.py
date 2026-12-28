@@ -677,7 +677,7 @@ def _make_dataset(
         tqdm_args = {}
     if extensions is None:
         if is_valid_file is None:
-            ValueError("Both extensions and is_valid_file cannot be None")
+            raise ValueError("Both extensions and is_valid_file cannot be None")
         else:
             _is_valid_file = is_valid_file
     else:
