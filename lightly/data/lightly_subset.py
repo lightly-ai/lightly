@@ -61,7 +61,9 @@ class LightlySubset(LightlyDataset):  # type: ignore
         Returns:
             A list of filenames included in this subset.
         """
-        return self.filenames_subset
+        # Return a copy, so reordering the returned list cannot break the
+        # filename-to-index mapping.
+        return list(self.filenames_subset)
 
     def _dump_image_at_index(
         self, output_dir: str, filename: str, index: int, fmt: Optional[str]
@@ -72,7 +74,9 @@ class LightlySubset(LightlyDataset):  # type: ignore
         dataset, so LightlyDataset.dump saves the right image for each filename.
         """
         index_baseset = self.mapping_subset_index_to_baseset_index[index]
-        self.base_dataset._dump_image_at_index(output_dir, filename, index_baseset, fmt)
+        self.base_dataset._dump_image_at_index(
+            output_dir=output_dir, filename=filename, index=index_baseset, fmt=fmt
+        )
 
     def index_to_filename(
         self, dataset: Optional[Union[LightlyDataset, None]], index_subset: int

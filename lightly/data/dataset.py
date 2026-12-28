@@ -4,6 +4,7 @@
 import os
 import shutil
 import tempfile
+import warnings
 from typing import Any, Callable, Dict, List, Optional, Union
 
 import torchvision.datasets as datasets
@@ -201,7 +202,7 @@ class LightlyDataset:
                 Output directory where the image is stored.
             filenames:
                 Filenames of the images to store. If None, stores all images.
-                Filenames that are not in the dataset are ignored.
+                Filenames that are not in the dataset are skipped with a warning.
             format:
                 Image format. Can be any pillow image format (png, jpg, ...).
                 By default we try to use the same format as the input data. If
@@ -226,10 +227,21 @@ class LightlyDataset:
                 for index, filename in indices_and_filenames
                 if filename in filenames_to_dump
             ]
+            missing_filenames = filenames_to_dump.difference(
+                filename for _, filename in indices_and_filenames
+            )
+            if missing_filenames:
+                examples = sorted(missing_filenames, key=str)[:5]
+                warnings.warn(
+                    f"Skipping {len(missing_filenames)} filenames that are not in "
+                    f"the dataset, for example: {examples}"
+                )
 
         # dump images
         for i, filename in indices_and_filenames:
-            self._dump_image_at_index(output_dir, filename, i, fmt=format)
+            self._dump_image_at_index(
+                output_dir=output_dir, filename=filename, index=i, fmt=format
+            )
 
     def _dump_image_at_index(
         self, output_dir: str, filename: str, index: int, fmt: Optional[str]

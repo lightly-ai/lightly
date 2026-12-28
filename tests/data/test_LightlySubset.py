@@ -110,7 +110,8 @@ class TestLightlySubset(TestLightlyDataset):
                 assert image.tobytes() == base_dataset[index][0].tobytes()
 
         # "3" is in the base dataset but not in the subset.
-        subset.dump(output_dir=str(tmp_path / "some"), filenames=["10", "3"])
+        with pytest.warns(UserWarning, match="Skipping 1 filenames"):
+            subset.dump(output_dir=str(tmp_path / "some"), filenames=["10", "3"])
         assert os.listdir(tmp_path / "some") == ["10"]
         with PILImageModule.open(tmp_path / "some" / "10") as image:
             assert image.tobytes() == base_dataset[10][0].tobytes()
@@ -124,6 +125,8 @@ class TestLightlySubset(TestLightlyDataset):
         filenames = ["5", "10", "2"]
         subset = LightlySubset(base_dataset=base_dataset, filenames_subset=filenames)
         filenames.reverse()
+        # Reordering the returned list must not change the subset either.
+        subset.get_filenames().sort()
 
         subset.dump(output_dir=str(tmp_path))
         assert sorted(os.listdir(tmp_path)) == ["10", "2", "5"]

@@ -191,11 +191,26 @@ class TestLightlyDataset:
         dataset = LightlyDataset.from_torch_dataset(
             torchvision.datasets.FakeData(size=12, image_size=(3, 8, 8))
         )
-        dataset.dump(output_dir=str(tmp_path), filenames=["0_unknown", "3"])
+        with pytest.warns(UserWarning, match="Skipping 1 filenames.*0_unknown"):
+            dataset.dump(output_dir=str(tmp_path), filenames=["0_unknown", "3"])
 
         assert os.listdir(tmp_path) == ["3"]
         with PILImageModule.open(tmp_path / "3") as image:
             assert image.tobytes() == dataset[3][0].tobytes()
+
+    def test_dump__from_folder_with_unknown_filenames(self, tmp_path: Path) -> None:
+        input_dir, _ = self.create_dataset_no_subdir(n_samples=12)
+        dataset = LightlyDataset(input_dir=input_dir)
+        with pytest.warns(UserWarning, match="Skipping 1 filenames.*a_unknown.jpg"):
+            dataset.dump(
+                output_dir=str(tmp_path),
+                filenames=["a_unknown.jpg", "img_2.jpg", "img_10.jpg"],
+            )
+
+        assert sorted(os.listdir(tmp_path)) == ["img_10.jpg", "img_2.jpg"]
+        for filename in ["img_2.jpg", "img_10.jpg"]:
+            expected = (Path(input_dir) / filename).read_bytes()
+            assert (tmp_path / filename).read_bytes() == expected
 
     def test_filenames_dataset_no_samples(self) -> None:
         tmp_dir, folder_names, sample_names = self.create_dataset()
