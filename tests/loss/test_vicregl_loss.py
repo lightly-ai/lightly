@@ -30,6 +30,44 @@ class TestVICRegLLoss:
         )
         assert loss > 0
 
+    @pytest.mark.skipif(
+        tuple(int(x) for x in torch.__version__.split(".")[:2]) < (2, 3),
+        reason="CPU float16 autocast requires PyTorch 2.3 or newer.",
+    )
+    @pytest.mark.parametrize("dtype", [torch.float16, torch.bfloat16])
+    def test_forward__autocast_accumulation(self, dtype: torch.dtype) -> None:
+        """Keep global and local sums in float32 until after averaging."""
+        # Each individual penalty fits in float16. With two global views and
+        # three local views, each sum exceeds 65504 before averaging:
+        # invariance: 5 * 192**2, covariance: 5 * 128**2, local: 10 * 96**2.
+        criterion = VICRegLLoss(lambda_param=1.0, mu_param=0.0)
+        global_features = torch.tensor([[8.0, 8.0], [-8.0, -8.0]])
+        local_features = torch.zeros((2, 1, 1, 2))
+        views = [
+            (global_features + i * 192.0, local_features + i * 96.0)
+            for i in (0, 1, 0, 0, 0)
+        ]
+        grids = [torch.zeros((2, 1, 1, 2)) for _ in views]
+        expected = 0.75 * (5 * 192**2 / 8 + 128**2) + 0.25 * (10 * 96**2 / 8)
+        features = [
+            (g.to(dtype).requires_grad_(), l.to(dtype).requires_grad_())
+            for g, l in views
+        ]
+        with torch.autocast(device_type="cpu", dtype=dtype):
+            loss = criterion(
+                global_view_features=features[:2],
+                global_view_grids=grids[:2],
+                local_view_features=features[2:],
+                local_view_grids=grids[2:],
+            )
+        assert torch.isfinite(loss)
+        torch.testing.assert_close(actual=loss, expected=torch.tensor([expected]))
+        loss.backward()
+        for pair in features:
+            for feature in pair:
+                assert feature.grad is not None
+                assert torch.isfinite(feature.grad).all()
+
     @pytest.mark.skipif(not torch.cuda.is_available(), reason="No cuda")
     def test_forward__cuda(self) -> None:
         torch.manual_seed(0)
