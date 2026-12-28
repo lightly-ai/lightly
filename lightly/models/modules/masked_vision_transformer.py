@@ -240,6 +240,11 @@ class MaskedVisionTransformer(ABC, Module):
     def add_pos_embed(self, x: Tensor) -> Tensor:
         """Adds positional embeddings to the input tokens.
 
+        MaskedVisionTransformerTIMM extends this method with an optional grid_size
+        argument and passes it for non-square images if the ViT has
+        dynamic_img_size=True. Its subclasses must accept grid_size as well if they
+        override this method.
+
         Args:
             x:
                 Tensor with shape (batch_size, sequence_length, embed_dim) containing
