@@ -95,6 +95,14 @@ class IJEPAMaskCollator:
         acceptable_regions: list[Tensor] | None = None,
     ) -> tuple[Tensor, Tensor]:
         h, w = b_size
+        if h * w <= self.min_keep:
+            # No placement of such a block passes the min_keep check below, so the
+            # loop would never end.
+            raise ValueError(
+                f"A block of {h}x{w} patches cannot keep more than "
+                f"min_keep={self.min_keep} patches. Lower min_keep or use a larger "
+                f"mask scale."
+            )
 
         def constrain_mask(mask: Tensor, tries: int = 0) -> None:
             """Helper to restrict given mask to a set of acceptable regions"""

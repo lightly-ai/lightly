@@ -72,3 +72,19 @@ def test_sample_block_mask__covers_every_patch() -> None:
         mask, _ = collator._sample_block_mask(b_size=(2, 2))
         covered[mask] = True
     assert covered.all()
+
+
+@pytest.mark.parametrize("b_size", [(1, 3), (2, 2)])
+def test_sample_block_mask__block_within_min_keep(b_size: tuple[int, int]) -> None:
+    # A block of at most min_keep patches can never give a valid mask. Sampling
+    # used to retry forever.
+    collator = IJEPAMaskCollator(input_size=64, patch_size=16, min_keep=4)
+    with pytest.raises(ValueError, match="min_keep=4"):
+        collator._sample_block_mask(b_size=b_size)
+
+
+def test_sample_block_mask__block_above_min_keep() -> None:
+    collator = IJEPAMaskCollator(input_size=64, patch_size=16, min_keep=4)
+    mask, mask_complement = collator._sample_block_mask(b_size=(2, 3))
+    assert mask.numel() == 6
+    assert mask_complement.sum() == collator.height * collator.width - 6
