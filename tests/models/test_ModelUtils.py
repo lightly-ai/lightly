@@ -535,6 +535,19 @@ def test_random_block_mask__min_max_image_mask_ratio(
 
 
 # Type ignore because untyped decorator makes function untyped.
+@pytest.mark.parametrize("height, width", [(4, 4), (6, 6)])  # type: ignore[misc]
+def test_random_block_mask__small_image(height: int, width: int) -> None:
+    """10% of the patches is less than the default min_num_masks_per_block."""
+    torch.manual_seed(0)
+    random.seed(0)
+    mask = utils.random_block_mask(size=(64, height, width))
+    num_masked = mask.sum(dim=(1, 2))
+    assert mask.shape == (64, height, width)
+    assert 0 < (num_masked > 0).sum() <= 32
+    assert num_masked.max() <= 0.5 * height * width
+
+
+# Type ignore because untyped decorator makes function untyped.
 @pytest.mark.parametrize("device", ["cpu", "cuda"])  # type: ignore[misc]
 def test_random_block_mask__device(device: str) -> None:
     if device == "cuda" and not torch.cuda.is_available():
@@ -573,6 +586,19 @@ def test_random_block_mask_image__num_mask_per_block(
     )
     assert min_num_masks_per_block <= mask.sum() <= num_masks
     assert mask.shape == size
+
+
+# Type ignore because untyped decorator makes function untyped.
+@pytest.mark.parametrize("num_masks", [0, 1, 3])  # type: ignore[misc]
+def test_random_block_mask_image__fewer_masks_than_min_per_block(
+    num_masks: int,
+) -> None:
+    torch.manual_seed(0)
+    random.seed(0)
+    mask = utils.random_block_mask_image(
+        size=(6, 6), num_masks=num_masks, min_num_masks_per_block=4
+    )
+    assert min(num_masks, 1) <= mask.sum() <= num_masks
 
 
 def test_random_block_mask_image__num_mask_per_block__fail() -> None:
