@@ -3,6 +3,7 @@ import random
 import re
 import tempfile
 import unittest
+from pathlib import Path
 
 import hydra
 import torchvision
@@ -14,7 +15,7 @@ try:
 except ImportError:
     from hydra.experimental import initialize
 
-import lightly
+import lightly.cli
 from lightly.data import LightlyDataset
 from lightly.utils.bounding_box import BoundingBox
 from lightly.utils.cropping.crop_image_by_bounding_boxes import (
@@ -141,6 +142,25 @@ class TestCLICrop(unittest.TestCase):
         cli_string = "lightly-crop crop_padding=0.1"
         self.parse_cli_string(cli_string)
         lightly.cli.crop_cli(self.cfg)
+
+    def test_crop_preserves_extension_in_stem_and_output_dir(self) -> None:
+        """Only the final image suffix should change when locating labels and crops."""
+        images = Path(self.cfg.input_dir)
+        labels = Path(self.cfg.label_dir)
+        (images / "img_1.jpg").rename(images / "img_0.jpg.jpg")
+        (labels / "img_1.txt").rename(labels / "img_0.jpg.txt")
+        output = Path(self.cfg.output_dir) / "crops.jpg"
+        self.cfg.output_dir = str(output)
+
+        crops = lightly.cli.crop_cli(self.cfg)
+
+        self.assertEqual(
+            {Path(paths[0]).parent.name for paths in crops},
+            {image.stem for image in images.glob("*.jpg")},
+        )
+        for paths in crops:
+            for path in paths:
+                self.assertTrue((output / path).is_file())
 
     def test_crop_without_class_names(self):
         cli_string = "lightly-crop crop_padding=0.1"

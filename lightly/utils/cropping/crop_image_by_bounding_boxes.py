@@ -66,11 +66,9 @@ def crop_dataset_by_bounding_boxes_and_save(
             continue
 
         filepath_image = dataset.get_filepath_from_filename(filename_image)
-        filepath_image_base, image_extension = os.path.splitext(filepath_image)
+        filename_base, image_extension = os.path.splitext(filename_image)
 
-        filepath_out_dir = os.path.join(output_dir, filename_image).replace(
-            image_extension, ""
-        )
+        filepath_out_dir = os.path.join(output_dir, filename_base)
         Path(filepath_out_dir).mkdir(parents=True, exist_ok=True)
 
         image = Image.open(filepath_image)
@@ -104,7 +102,7 @@ def crop_dataset_by_bounding_boxes_and_save(
 
             # add the filename of the cropped image to the corresponding list
             cropped_image_filename: str = os.path.join(
-                filename_image.replace(image_extension, ""), cropped_image_last_filename
+                filename_base, cropped_image_last_filename
             )
             cropped_images_filepaths.append(cropped_image_filename)
 
