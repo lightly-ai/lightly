@@ -50,10 +50,8 @@ def _crop_cli(cfg, is_cli_call=True):
 
     # YOLO-Specific
     for filename_image in dataset.get_filenames():
-        filepath_image_base, image_extension = os.path.splitext(filename_image)
-        filepath_label = os.path.join(label_dir, filename_image).replace(
-            image_extension, ".txt"
-        )
+        filename_base, _ = os.path.splitext(filename_image)
+        filepath_label = os.path.join(label_dir, f"{filename_base}.txt")
         class_indices, bounding_boxes = read_yolo_label_file(
             filepath_label, float(cfg["crop_padding"])
         )
