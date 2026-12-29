@@ -67,6 +67,21 @@ class TestBenchmarkModule:
             model.max_accuracy < 1.0
         )  # accuracy is <1.0 because train val are different
 
+    def test_last_batch_with_single_sample(self) -> None:
+        # 5 samples with batch size 2 leave a last batch with a single sample.
+        torch.manual_seed(0)
+        dataset = LightlyDataset.from_torch_dataset(
+            FakeData(
+                size=5, image_size=(3, 32, 32), num_classes=2, transform=T.ToTensor()
+            )
+        )
+        dataloader = DataLoader(dataset, batch_size=2)
+
+        model = _DummyModel(dataloader_kNN=dataloader)
+        trainer = Trainer(max_epochs=1, accelerator="cpu")
+        trainer.validate(model, dataloaders=dataloader)
+        assert model.max_accuracy == 1.0  # accuracy is 1.0 because knn_k=1
+
 
 # Type ignore because of "Class cannot subclass "BenchmarkModule" (has type "Any")"
 class _DummyModel(BenchmarkModule):  # type: ignore[misc]

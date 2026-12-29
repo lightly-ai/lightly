@@ -115,7 +115,7 @@ class BenchmarkModule(LightningModule):
                 img, target, _ = data
                 img = img.to(self.device)
                 target = target.to(self.device)
-                feature = self.backbone(img).squeeze()
+                feature = self.backbone(img).flatten(start_dim=1)
                 feature = F.normalize(feature, dim=1)
                 train_features.append(feature)
                 train_targets.append(target)
@@ -128,7 +128,7 @@ class BenchmarkModule(LightningModule):
         # we can only do kNN predictions once we have a feature bank
         if self._train_features is not None and self._train_targets is not None:
             images, targets, _ = batch
-            feature = self.backbone(images).squeeze()
+            feature = self.backbone(images).flatten(start_dim=1)
             feature = F.normalize(feature, dim=1)
             predicted_labels = knn_predict(
                 feature,
