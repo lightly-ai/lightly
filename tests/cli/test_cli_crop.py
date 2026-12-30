@@ -102,6 +102,14 @@ class TestCLICrop(unittest.TestCase):
                 filepath = os.path.join(self.cfg.label_dir, f)
                 read_yolo_label_file(filepath, 0.1)
 
+    def test_read_yolo__blank_lines_and_trailing_spaces(self) -> None:
+        filepath = os.path.join(tempfile.mkdtemp(), "labels.txt")
+        with open(filepath, "w") as file:
+            file.write("1 0.5 0.5 0.2 0.2 \n\n2 0.5 0.5 0.4 0.4\n  \n")
+        class_indices, bounding_boxes = read_yolo_label_file(filepath, 0.0)
+        self.assertEqual(class_indices, [1, 2])
+        self.assertEqual(len(bounding_boxes), 2)
+
     def test_crop_dataset_by_bounding_boxes_and_save(self):
         dataset = LightlyDataset(self.cfg.input_dir)
         output_dir = self.cfg.output_dir
