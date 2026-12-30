@@ -19,7 +19,9 @@ class TestPMSNLoss:
         t2 = 1 / (3**0.25) / norm
         loss = criterion.regularization_loss(mean_anchor_probs=mean_anchor_probs)
         expected_loss = (
-            t0 * math.log(t0 / 0.1) + t1 * math.log(t1 / 0.3) + t2 * math.log(t2 / 0.6)
+            0.1 * math.log(0.1 / t0)
+            + 0.3 * math.log(0.3 / t1)
+            + 0.6 * math.log(0.6 / t2)
         )
         assert loss == pytest.approx(expected_loss)
 
@@ -47,13 +49,9 @@ class TestPMSNCustomLoss:
         mean_anchor_probs = torch.Tensor([0.1, 0.3, 0.6])
         loss = criterion.regularization_loss(mean_anchor_probs=mean_anchor_probs)
         expected_loss = (
-            1
-            / 3
-            * (
-                math.log((1 / 3) / 0.1)
-                + math.log((1 / 3) / 0.3)
-                + math.log((1 / 3) / 0.6)
-            )
+            0.1 * math.log(0.1 / (1 / 3))
+            + 0.3 * math.log(0.3 / (1 / 3))
+            + 0.6 * math.log(0.6 / (1 / 3))
         )
         assert loss == pytest.approx(expected_loss)
 
