@@ -44,8 +44,8 @@ class BaseClassifier(LightningModule, ABC):
             >>> from pytorch_lightning import Trainer
             >>> from torch import nn
             >>> import torchvision
-            >>> from lightly.models import LinearClassifier
             >>> from lightly.models.modules import SimCLRProjectionHead
+            >>> from lightly.utils.benchmarking import LinearClassifier
             >>>
             >>> class SimCLR(nn.Module):
             >>>     def __init__(self):
@@ -64,7 +64,8 @@ class BaseClassifier(LightningModule, ABC):
             >>> # Wrap it with a LinearClassifier.
             >>> linear_classifier = LinearClassifier(
             >>>     model,
-            >>>     batch_size=256,
+            >>>     batch_size_per_device=256,
+            >>>     feature_dim=512,
             >>>     num_classes=10,
             >>> )
             >>>

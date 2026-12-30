@@ -45,8 +45,8 @@ class BenchmarkModule(LightningModule):
             Temperature parameter for kNN
 
     Examples:
-        >>> class SimSiamModel(BenchmarkingModule):
-        >>>     def __init__(dataloader_kNN, num_classes):
+        >>> class SimSiamModel(BenchmarkModule):
+        >>>     def __init__(self, dataloader_kNN, num_classes):
         >>>         super().__init__(dataloader_kNN, num_classes)
         >>>         resnet = lightly.models.ResNetGenerator('resnet-18')
         >>>         self.backbone = nn.Sequential(
@@ -75,11 +75,11 @@ class BenchmarkModule(LightningModule):
         >>>         )
         >>>         return [optim]
         >>>
-        >>> model = SimSiamModel(dataloader_train_kNN)
+        >>> model = SimSiamModel(dataloader_train_kNN, num_classes=10)
         >>> trainer = pl.Trainer()
         >>> trainer.fit(
         >>>     model,
-        >>>     train_dataloader=dataloader_train_ssl,
+        >>>     train_dataloaders=dataloader_train_ssl,
         >>>     val_dataloaders=dataloader_test
         >>> )
         >>> # you can get the peak accuracy using

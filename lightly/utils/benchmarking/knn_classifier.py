@@ -55,8 +55,8 @@ class KNNClassifier(LightningModule):
             >>> from pytorch_lightning import Trainer
             >>> from torch import nn
             >>> import torchvision
-            >>> from lightly.models import LinearClassifier
             >>> from lightly.models.modules import SimCLRProjectionHead
+            >>> from lightly.utils.benchmarking import KNNClassifier
             >>>
             >>> class SimCLR(nn.Module):
             >>>     def __init__(self):
@@ -74,14 +74,21 @@ class KNNClassifier(LightningModule):
             >>>
             >>>
             >>> # Wrap it with a KNNClassifier.
-            >>> knn_classifier = KNNClassifier(resnet, num_classes=10)
+            >>> knn_classifier = KNNClassifier(
+            >>>     model,
+            >>>     num_classes=10,
+            >>>     knn_k=200,
+            >>>     knn_t=0.1,
+            >>>     train_dataloader_idx=0,
+            >>>     val_dataloader_idx=1,
+            >>> )
             >>>
             >>> # Extract features and evaluate.
             >>> trainer = Trainer(max_epochs=1)
             >>> trainer.validate(
-                    model=knn_classifier,
-                    dataloaders=[train_dataloader, val_dataloader],
-                )
+            >>>     model=knn_classifier,
+            >>>     dataloaders=[train_dataloader, val_dataloader],
+            >>> )
         """
         super().__init__()
         self.save_hyperparameters(
