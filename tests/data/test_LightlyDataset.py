@@ -1,6 +1,8 @@
 import os
 import shutil
+import struct
 import tempfile
+import zlib
 from pathlib import Path
 from typing import List, Optional, Tuple
 
@@ -156,6 +158,26 @@ class TestLightlyDataset:
         healthy_images, corrupt_images = check_images(tmp_dir)
         assert len(healthy_images) == n_healthy
         assert len(corrupt_images) == n_corrupt
+
+    def test_check_images__broken_png_chunk(self, tmp_path: Path) -> None:
+        image = PILImageModule.new("RGB", (8, 8))
+        image.save(tmp_path / "healthy.png")
+        data = (tmp_path / "healthy.png").read_bytes()
+        # Cut the image data short and follow it with a damaged chunk header. Pillow
+        # opens such a file but raises SyntaxError when loading it.
+        start = data.index(b"IDAT") - 4
+        chunk = b"IDAT" + data[start + 8 : start + 10]
+        (tmp_path / "corrupt.png").write_bytes(
+            data[:start]
+            + struct.pack(">I", 2)
+            + chunk
+            + struct.pack(">I", zlib.crc32(chunk))
+            + bytes(12)
+        )
+
+        healthy_images, corrupt_images = check_images(str(tmp_path))
+        assert healthy_images == ["healthy.png"]
+        assert corrupt_images == ["corrupt.png"]
 
     def test_not_existing_folder_dataset(self) -> None:
         with pytest.raises(ValueError):
