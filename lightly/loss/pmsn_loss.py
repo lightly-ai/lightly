@@ -76,7 +76,7 @@ class PMSNLoss(MSNLoss):
             device=mean_anchor_probs.device,
         )
         loss = F.kl_div(
-            input=mean_anchor_probs.log(), target=power_dist, reduction="sum"
+            input=power_dist.log(), target=mean_anchor_probs, reduction="sum"
         )
         return loss
 
@@ -157,7 +157,7 @@ class PMSNCustomLoss(MSNLoss):
             mean_anchor_probs.device
         )
         loss = F.kl_div(
-            input=mean_anchor_probs.log(), target=target_dist, reduction="sum"
+            input=target_dist.log(), target=mean_anchor_probs, reduction="sum"
         )
         return loss
 
