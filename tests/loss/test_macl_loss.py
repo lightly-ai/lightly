@@ -9,8 +9,8 @@ from lightly.loss import MACLLoss
 
 def _cal_macl_loss_original(
     pos: Tensor, neg: Tensor, tau_0: float, alpha: float, A0: float
-) -> Tensor:
-    """The original implementation of the MACL loss.
+) -> float:
+    """Reference MACL loss with the same denominator epsilon as MACLLoss.
 
     See: https://github.com/chenhaoxing/MACL/blob/main/macl.py
     Note that the original implementation is not numerically stable, so the error bar here is 1e-6.
@@ -36,11 +36,11 @@ def _cal_macl_loss_original(
     logits = torch.cat([pos, neg], dim=1) / tau
     P = torch.softmax(logits, dim=1)[:, 0]
 
-    # reweighting and loss computation
-    V = 1.0 / (1.0 - P)
+    # The epsilon also affects finite results when P is close to one.
+    V = 1.0 / (1.0 - P + 1e-8)
     loss: Tensor = -V.detach() * torch.log(P)
 
-    return loss.mean()
+    return float(loss.mean())
 
 
 class TestMACLLoss:
@@ -88,6 +88,19 @@ class TestMACLLoss:
         assert l1 == pytest.approx(l2, abs=1e-6)
         assert l1 == pytest.approx(l_original, abs=1e-6)
         assert l2 == pytest.approx(l_original, abs=1e-6)
+
+    def test_high_confidence_pairs(self) -> None:
+        # Identical views with orthogonal negatives put P close to one.
+        embeddings = torch.eye(2, dtype=torch.float64)
+        loss = MACLLoss(temperature=0.1, alpha=0.0)(embeddings, embeddings)
+        expected = _cal_macl_loss_original(
+            pos=embeddings.new_ones((4, 1)),
+            neg=embeddings.new_zeros((4, 2)),
+            tau_0=0.1,
+            alpha=0.0,
+            A0=0.0,
+        )
+        assert float(loss) == pytest.approx(expected, abs=1e-6)
 
     def test_forward_pass(self) -> None:
         loss = MACLLoss()
