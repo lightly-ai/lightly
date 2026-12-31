@@ -160,6 +160,7 @@ class FDAView1Transform:
                 p=gmm_prob,
             ),
             IRFFT2DTransform(shape=(input_size, input_size)),
+            _clamp_to_unit_range,
             T.ToPILImage(),
             T.RandomHorizontalFlip(p=hf_prob),
             T.RandomVerticalFlip(p=vf_prob),
@@ -329,6 +330,7 @@ class FDAView2Transform:
                 p=gmm_prob,
             ),
             IRFFT2DTransform(shape=(input_size, input_size)),
+            _clamp_to_unit_range,
             T.ToPILImage(),
             T.RandomHorizontalFlip(p=hf_prob),
             T.RandomVerticalFlip(p=vf_prob),
@@ -405,3 +407,8 @@ class FDATransform(MultiViewTransform):
         view_1_transform = view_1_transform or FDAView1Transform()
         view_2_transform = view_2_transform or FDAView2Transform()
         super().__init__(transforms=[view_1_transform, view_2_transform])
+
+
+def _clamp_to_unit_range(image: Tensor) -> Tensor:
+    """Clamps values to [0, 1] as ToPILImage wraps around values outside this range."""
+    return image.clamp(min=0.0, max=1.0)
