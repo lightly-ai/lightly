@@ -241,9 +241,9 @@ class MaskedVisionTransformer(ABC, Module):
         """Adds positional embeddings to the input tokens.
 
         MaskedVisionTransformerTIMM extends this method with an optional grid_size
-        argument and passes it for non-square images if the ViT has
-        dynamic_img_size=True. Its subclasses must accept grid_size as well if they
-        override this method.
+        argument and passes it if the patch grid of the images is not square and the
+        ViT has dynamic_img_size=True. Its subclasses must accept grid_size as well if
+        they override this method.
 
         Args:
             x:
