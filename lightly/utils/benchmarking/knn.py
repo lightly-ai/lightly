@@ -32,7 +32,8 @@ def knn_predict(
         num_classes:
             Number of classes (e.g., `10` for CIFAR-10).
         knn_k:
-            Number of k nearest neighbors used for kNN.
+            Number of k nearest neighbors used for kNN. Capped at the number of
+            features in the feature bank.
         knn_t:
             Temperature parameter to reweight similarities for kNN.
 
@@ -59,6 +60,8 @@ def knn_predict(
     # compute cos similarity between each feature vector and feature bank ---> (B, N)
     sim_matrix = torch.mm(feature, feature_bank)
     # (B, K)
+    # use all features if the bank holds fewer than knn_k
+    knn_k = min(knn_k, feature_bank.size(1))
     sim_weight, sim_indices = sim_matrix.topk(k=knn_k, dim=-1)
     # (B, K)
     sim_labels = torch.gather(
