@@ -1012,7 +1012,9 @@ def random_block_mask_image(
     if max_block_aspect_ratio is None:
         max_block_aspect_ratio = 1 / min_block_aspect_ratio
     if max_num_masks_per_block is None:
-        max_num_masks_per_block = num_masks
+        # num_masks can be smaller than min_num_masks_per_block for small images or low
+        # mask ratios. The loop below never masks more than num_masks patches.
+        max_num_masks_per_block = max(num_masks, min_num_masks_per_block)
 
     if max_num_masks_per_block < min_num_masks_per_block:
         raise ValueError(
