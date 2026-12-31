@@ -188,12 +188,14 @@ class RandomResizedCropAndFlip(nn.Module):  # type: ignore[misc] # Class cannot 
         """
         cell_width = location.width / self.grid_size
         cell_height = location.height / self.grid_size
-        x = torch.linspace(
-            location.left, location.left + location.width, self.grid_size
-        ) + (cell_width / 2)
-        y = torch.linspace(
-            location.top, location.top + location.height, self.grid_size
-        ) + (cell_height / 2)
+        x = (
+            location.left
+            + (torch.arange(self.grid_size, dtype=torch.float32) + 0.5) * cell_width
+        )
+        y = (
+            location.top
+            + (torch.arange(self.grid_size, dtype=torch.float32) + 0.5) * cell_height
+        )
         if location.horizontal_flip:
             x = torch.flip(x, dims=[0])
         if location.vertical_flip:

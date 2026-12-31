@@ -142,6 +142,7 @@ class VICRegLTransform(ImageGridTransform):
                 crop_min_scale=local_crop_scale[0],
                 crop_max_scale=local_crop_scale[1],
                 hf_prob=hf_prob,
+                vf_prob=vf_prob,
                 grid_size=local_grid_size,
             ),
             VICRegLViewTransform(
@@ -150,6 +151,10 @@ class VICRegLTransform(ImageGridTransform):
                 solarize_prob=local_solarize_prob,
                 cj_prob=cj_prob,
                 cj_strength=cj_strength,
+                cj_bright=cj_bright,
+                cj_contrast=cj_contrast,
+                cj_sat=cj_sat,
+                cj_hue=cj_hue,
                 random_gray_scale=random_gray_scale,
                 normalize=normalize,
             ),
