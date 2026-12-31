@@ -55,9 +55,9 @@ class TestIJEPABackbone:
 
     def test_forward_with_collator_masks(self) -> None:
         # Context encoder, predictor and target path of examples/pytorch/ijepa.py on
-        # masks from the collator.
+        # masks from the collator, with two context masks per image.
         torch.manual_seed(0)
-        collator = IJEPAMaskCollator(input_size=64, patch_size=16)
+        collator = IJEPAMaskCollator(input_size=64, patch_size=16, nenc=2)
         _, masks_enc, masks_pred = collator([(torch.zeros(1), 0)] * 2)
         encoder = IJEPABackbone.from_vit(_vit(hidden_dim=768))
         predictor = IJEPAPredictor.from_vit_encoder(
@@ -66,6 +66,7 @@ class TestIJEPABackbone:
         images = torch.randn(2, 3, 64, 64)
 
         context = encoder(images, masks_enc)
+        assert context.shape == (2 * 2, masks_enc[0].shape[1], 768)
         prediction = predictor(context, masks_enc, masks_pred)
 
         target = utils.apply_masks(encoder(images), masks_pred)

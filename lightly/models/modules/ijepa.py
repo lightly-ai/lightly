@@ -300,6 +300,9 @@ class IJEPABackbone(vision_transformer.VisionTransformer):
     Note that this implementation uses a learned positional embedding while [0]
     uses a fixed positional embedding.
 
+    The output contains only patch tokens and no class token. Average the patch
+    tokens to get an embedding of the whole image.
+
     - [0]: Joint-Embedding Predictive Architecture, 2023, https://arxiv.org/abs/2301.08243
     - [1]: https://github.com/facebookresearch/ijepa
 
@@ -410,14 +413,15 @@ class IJEPABackbone(vision_transformer.VisionTransformer):
                 Tensor with shape (batch_size, channels, image_size, image_size).
             idx_keep:
                 Tensor with shape (batch_size, num_tokens_to_keep) where each
-                entry is the index of a patch to keep in the respective batch,
-                as produced by IJEPAMaskCollator. If specified, only the indexed
-                patch tokens will be passed to the encoder.
+                entry is the index of a patch to keep in the respective batch, in
+                the range [0, num_patches). Can also be a list with one such tensor
+                per mask, as produced by IJEPAMaskCollator. If specified, only the
+                indexed patch tokens will be passed to the encoder.
 
         Returns:
             Tensor with shape (batch_size, num_patches, hidden_dim), or
-            (batch_size, num_tokens_to_keep, hidden_dim) with idx_keep, containing
-            the encoded patch tokens for every image.
+            (batch_size * num_masks, num_tokens_to_keep, hidden_dim) with idx_keep,
+            containing the encoded patch tokens for every image.
         """
         if idx_keep is not None:
             if not isinstance(idx_keep, list):
@@ -436,14 +440,15 @@ class IJEPABackbone(vision_transformer.VisionTransformer):
                 Tensor with shape (batch_size, channels, image_size, image_size).
             idx_keep:
                 Tensor with shape (batch_size, num_tokens_to_keep) where each
-                entry is the index of a patch to keep in the respective batch.
-                If specified, only the indexed patch tokens will be passed to the
-                encoder.
+                entry is the index of a patch to keep in the respective batch, in
+                the range [0, num_patches). Can also be a list with one such tensor
+                per mask. If specified, only the indexed patch tokens will be passed
+                to the encoder.
 
         Returns:
             Tensor with shape (batch_size, num_patches, hidden_dim), or
-            (batch_size, num_tokens_to_keep, hidden_dim) with idx_keep, containing
-            the encoded patch tokens for every image.
+            (batch_size * num_masks, num_tokens_to_keep, hidden_dim) with idx_keep,
+            containing the encoded patch tokens for every image.
 
         """
         out = self.images_to_tokens(images, prepend_class_token=True)
