@@ -1,3 +1,5 @@
+import contextlib
+
 import torch
 import torch.distributed as dist
 import torch.nn.functional as F
@@ -79,7 +81,8 @@ class VICRegLoss(torch.nn.Module):
                 Tensor with shape (batch_size, ..., dim).
 
         Returns:
-            The computed VICReg loss.
+            The computed VICReg loss. For float16 and bfloat16 inputs, the loss
+            terms are computed in float32, including under autocast.
 
         Raises:
             AssertionError: If z_a or z_b have a batch size <= 1.
@@ -117,6 +120,11 @@ class VICRegLoss(torch.nn.Module):
         return loss
 
 
+def _upcast(x: Tensor) -> Tensor:
+    """Promote low-precision features for reductions without downcasting float64."""
+    return x.float() if x.dtype in (torch.float16, torch.bfloat16) else x
+
+
 def invariance_loss(x: Tensor, y: Tensor) -> Tensor:
     """Returns VICReg invariance loss.
 
@@ -129,7 +137,7 @@ def invariance_loss(x: Tensor, y: Tensor) -> Tensor:
     Returns:
         The computed VICReg invariance loss.
     """
-    return F.mse_loss(x, y)
+    return F.mse_loss(input=_upcast(x), target=_upcast(y))
 
 
 def variance_loss(x: Tensor, eps: float = 0.0001) -> Tensor:
@@ -144,7 +152,7 @@ def variance_loss(x: Tensor, eps: float = 0.0001) -> Tensor:
     Returns:
         The computed VICReg variance loss.
     """
-    std = torch.sqrt(x.var(dim=0) + eps)
+    std = torch.sqrt(_upcast(x).var(dim=0) + eps)
     loss = torch.mean(F.relu(1.0 - std))
     return loss
 
@@ -160,16 +168,32 @@ def covariance_loss(x: Tensor) -> Tensor:
         x: Tensor with shape (batch_size, ..., dim).
 
     Returns:
-          The computed VICReg covariance loss.
+        The computed VICReg covariance loss, in float32 for float16 and
+        bfloat16 inputs.
     """
+    x = _upcast(x)
     x = x - x.mean(dim=0)
     batch_size = x.size(0)
     dim = x.size(-1)
     # nondiag_mask has shape (dim, dim) with 1s on all non-diagonal entries.
     nondiag_mask = ~torch.eye(dim, device=x.device, dtype=torch.bool)
 
-    # cov has shape (..., dim, dim)
-    cov = torch.einsum("b...c,b...d->...cd", x, x) / (batch_size - 1)
+    # Autocast can downcast even float32 inputs and overflow the unnormalized
+    # cross-products before division by the batch size minus one.
+    device = x.device.type
+    # Older torch versions reject unsupported devices (e.g. MPS) even when disabling AMP.
+    supports_amp = device in ("cpu", "cuda") or (
+        hasattr(torch, "amp")
+        and hasattr(torch.amp.autocast_mode, "is_autocast_available")
+        and torch.amp.autocast_mode.is_autocast_available(device)
+    )
+    precision_context = (
+        torch.autocast(device_type=device, enabled=False)
+        if supports_amp
+        else contextlib.nullcontext()
+    )
+    with precision_context:
+        cov = torch.einsum("b...c,b...d->...cd", x, x) / (batch_size - 1)
 
     loss = cov[..., nondiag_mask].pow(2).sum(-1) / dim
     return loss.mean()
