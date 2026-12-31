@@ -35,7 +35,7 @@ class MetricCallback(Callback):
         >>>
         >>> metric_callback = MetricCallback()
         >>> trainer = Trainer(callbacks=[metric_callback], max_epochs=10)
-        >>> trainer.fit(Model(), train_dataloder, val_dataloader)
+        >>> trainer.fit(Model(), train_dataloader, val_dataloader)
         >>>
         >>> max_train_acc = max(metric_callback.train_metrics["train_acc"])
         >>> max_val_acc = max(metric_callback.val_metrics["val_acc"])
