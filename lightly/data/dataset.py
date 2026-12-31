@@ -302,6 +302,16 @@ class LightlyDataset:
     def transform(self, t):
         """Setter for the transform of the dataset."""
         self.dataset.transform = t
+        # Some torchvision datasets call transforms(image, target) in __getitem__.
+        if isinstance(self.dataset, VisionDataset):
+            current = self.dataset.transforms
+            if current is None:
+                self.dataset.transforms = StandardTransform(
+                    t, self.dataset.target_transform
+                )
+            elif type(current) is StandardTransform:
+                # Keep the target transform even if passed via transforms=.
+                self.dataset.transforms = StandardTransform(t, current.target_transform)
 
 
 def _get_filename_by_index(dataset, index):

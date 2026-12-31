@@ -9,6 +9,7 @@ import pytest
 import torchvision
 from PIL import Image as PILImageModule
 from PIL.Image import Image
+from torchvision.datasets.vision import StandardTransform, VisionDataset
 
 from lightly.data import LightlyDataset
 from lightly.data._utils import check_images
@@ -172,6 +173,44 @@ class TestLightlyDataset:
         dataset = LightlyDataset.from_torch_dataset(dataset_, transform=T.ToTensor())
         assert dataset.transform is not None
         assert dataset.dataset.transform is not None
+
+    def test_transform_setter_updates_vision_dataset(self) -> None:
+        """Update the image transform used by datasets reading self.transforms."""
+
+        class PairedDataset(VisionDataset):
+            def __getitem__(self, index: int) -> Tuple[int, int]:
+                if self.transforms is None:
+                    return index, index
+                return self.transforms(index, index)
+
+        source = PairedDataset(root="", target_transform=lambda y: y + 10)
+        dataset = LightlyDataset.from_torch_dataset(source, transform=lambda x: x + 1)
+        assert dataset[0] == (1, 10, "0")
+
+        dataset.transform = lambda x: x + 2
+        assert dataset[0] == (2, 10, "0")
+
+        dataset.transform = None
+        assert dataset[0] == (0, 10, "0")
+
+    def test_transform_setter_preserves_joint_target(self) -> None:
+        joint = StandardTransform(lambda x: x + 1, lambda y: y + 10)
+        source = VisionDataset(root="", transforms=joint)
+        dataset = LightlyDataset.from_torch_dataset(source)
+        dataset.transform = lambda x: x + 2
+        assert source.transforms(0, 0) == (2, 10)
+        assert joint(0, 0) == (1, 10)
+
+    def test_transform_setter_preserves_custom_joint_transform(self) -> None:
+        class CustomTransform(StandardTransform):
+            def __call__(self, x: int, y: int) -> Tuple[int, int]:
+                return x + 8, y + 20
+
+        joint = CustomTransform()
+        source = VisionDataset(root="", transforms=joint)
+        dataset = LightlyDataset.from_torch_dataset(source)
+        dataset.transform = lambda x: x + 2
+        assert source.transforms is joint
 
     def test_dump__from_torch_dataset_with_filenames(self, tmp_path: Path) -> None:
         dataset = LightlyDataset.from_torch_dataset(
