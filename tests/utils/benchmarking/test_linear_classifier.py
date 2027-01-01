@@ -58,6 +58,17 @@ class TestFinetuneClassifier:
 
 
 class TestLinearClassifier:
+    def test__fewer_classes_than_default_topk(self) -> None:
+        classifier = LinearClassifier(
+            model=nn.Identity(), batch_size_per_device=2, feature_dim=3, num_classes=2
+        )
+        batch = (torch.zeros(2, 3), torch.tensor([0, 1]))
+
+        _, accuracy = classifier.shared_step(batch, batch_idx=0)
+
+        assert accuracy[1].item() == 0.5
+        assert accuracy[5].item() == 1.0
+
     def test__linear(self) -> None:
         """Test the classifier in a linear evaluation setting.
 

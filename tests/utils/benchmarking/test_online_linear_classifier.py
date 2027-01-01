@@ -13,6 +13,15 @@ from lightly.utils.benchmarking import OnlineLinearClassifier
 
 
 class TestOnlineLinearClassifier:
+    def test__fewer_classes_than_default_topk(self) -> None:
+        classifier = OnlineLinearClassifier(feature_dim=3, num_classes=2)
+        batch = (torch.zeros(2, 3), torch.tensor([0, 1]))
+
+        _, accuracy = classifier.shared_step(batch, batch_idx=0)
+
+        assert accuracy[1].item() == 0.5
+        assert accuracy[5].item() == 1.0
+
     def test__cpu(self) -> None:
         self._test(accelerator="cpu")
 
