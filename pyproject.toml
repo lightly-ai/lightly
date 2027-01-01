@@ -251,7 +251,6 @@ show_error_context = true
 # Excludes
 # TODO(Philipp, 09/23): Remove these one by one (start with 300 files).
 exclude = '''(?x)(
-    lightly/cli/version_cli.py |
     lightly/cli/crop_cli.py |
     lightly/cli/embed_cli.py |
     lightly/cli/lightly_cli.py |
@@ -265,7 +264,6 @@ exclude = '''(?x)(
     lightly/models/modules/masked_autoencoder.py |
     lightly/models/modules/ijepa.py |
     lightly/models/utils.py |
-    tests/cli/test_cli_version.py |
     tests/cli/test_cli_magic.py |
     tests/cli/test_cli_crop.py |
     tests/cli/test_cli_train.py |
