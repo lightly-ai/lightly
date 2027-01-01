@@ -139,6 +139,7 @@ class DINOTransform(MultiViewTransform):
             rr_prob=rr_prob,
             rr_degrees=rr_degrees,
             cj_prob=cj_prob,
+            cj_strength=cj_strength,
             cj_bright=cj_bright,
             cj_contrast=cj_contrast,
             cj_hue=cj_hue,

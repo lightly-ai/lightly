@@ -119,6 +119,7 @@ class IBOTTransform(MultiViewTransform):
             crop_scale=global_crop_scale,
             hf_prob=hf_prob,
             cj_prob=cj_prob,
+            cj_strength=cj_strength,
             cj_bright=cj_bright,
             cj_contrast=cj_contrast,
             cj_hue=cj_hue,
