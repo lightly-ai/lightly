@@ -95,6 +95,14 @@ class IJEPAMaskCollator:
         acceptable_regions: list[Tensor] | None = None,
     ) -> tuple[Tensor, Tensor]:
         h, w = b_size
+        if h * w <= self.min_keep:
+            # No placement of such a block passes the min_keep check below, so the
+            # loop would never end.
+            raise ValueError(
+                f"A block of {h}x{w} patches cannot keep more than "
+                f"min_keep={self.min_keep} patches. Lower min_keep or use a larger "
+                f"mask scale."
+            )
 
         def constrain_mask(mask: Tensor, tries: int = 0) -> None:
             """Helper to restrict given mask to a set of acceptable regions"""
@@ -110,8 +118,11 @@ class IJEPAMaskCollator:
         valid_mask = False
         while not valid_mask:
             # -- Sample block top-left corner
-            top = torch.randint(0, self.height - h, (1,))
-            left = torch.randint(0, self.width - w, (1,))
+            # The upper bound of randint is exclusive: + 1 lets blocks reach the last
+            # row and column. The reference implementation misses them, see
+            # https://github.com/facebookresearch/ijepa/pull/40
+            top = torch.randint(0, self.height - h + 1, (1,))
+            left = torch.randint(0, self.width - w + 1, (1,))
             mask = torch.zeros((self.height, self.width), dtype=torch.int32)
             mask[top : top + h, left : left + w] = 1
             # -- Constrain mask to a set of acceptable regions
@@ -125,7 +136,8 @@ class IJEPAMaskCollator:
                 if timeout == 0:
                     tries += 1
                     timeout = og_timeout
-        mask = mask.squeeze()
+        # Only drop the last dimension: a mask of a single patch has to stay 1-D.
+        mask = mask.squeeze(-1)
         # --
         mask_complement = torch.ones((self.height, self.width), dtype=torch.int32)
         mask_complement[top : top + h, left : left + w] = 0
