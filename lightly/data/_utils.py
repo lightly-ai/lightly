@@ -50,7 +50,8 @@ def check_images(data_dir: str) -> tuple[list[str], list[str]]:
         try:
             image = Image.open(os.path.join(data_dir, filename))
             image.load()
-        except (IOError, UnidentifiedImageError):
+        # Pillow raises SyntaxError for PNG files with a broken chunk.
+        except (IOError, SyntaxError, UnidentifiedImageError):
             return True
         else:
             return False
