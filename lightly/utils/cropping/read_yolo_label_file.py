@@ -28,6 +28,10 @@ def read_yolo_label_file(
     class_indices = []
     bounding_boxes = []
     for line in lines:
+        # Drop the newline and trailing spaces, and skip blank lines.
+        line = line.strip()
+        if not line:
+            continue
         values = line.split(sep=separator)
         class_id, x_norm, y_norm, w_norm, h_norm = (float(val) for val in values)
         class_id = int(class_id)
