@@ -1,3 +1,5 @@
+from __future__ import annotations
+
 import pytest
 import torch
 
@@ -88,3 +90,12 @@ def test_sample_block_mask__block_above_min_keep() -> None:
     mask, mask_complement = collator._sample_block_mask(b_size=(2, 3))
     assert mask.numel() == 6
     assert mask_complement.sum() == collator.height * collator.width - 6
+
+
+def test_sample_block_mask__single_patch() -> None:
+    # The acceptable region leaves one patch of the block.
+    collator = IJEPAMaskCollator(input_size=48, patch_size=16, min_keep=0)
+    region = torch.zeros((3, 3), dtype=torch.int32)
+    region[1, 1] = 1
+    mask, _ = collator._sample_block_mask(b_size=(2, 2), acceptable_regions=[region])
+    assert mask.tolist() == [4]

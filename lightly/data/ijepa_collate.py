@@ -136,7 +136,8 @@ class IJEPAMaskCollator:
                 if timeout == 0:
                     tries += 1
                     timeout = og_timeout
-        mask = mask.squeeze()
+        # Only drop the last dimension: a mask of a single patch has to stay 1-D.
+        mask = mask.squeeze(-1)
         # --
         mask_complement = torch.ones((self.height, self.width), dtype=torch.int32)
         mask_complement[top : top + h, left : left + w] = 0
