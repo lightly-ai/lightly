@@ -1229,6 +1229,20 @@ def test_get_2d_sine_cosine_positional_embedding__num_prefix_tokens() -> None:
     assert not (emb[8:] == 0).all()
 
 
+def test_get_2d_sine_cosine_positional_embedding__non_square() -> None:
+    height, width = 2, 4
+    emb = utils.get_2d_sine_cosine_positional_embedding(
+        embed_dim=16, grid_size=(height, width), num_prefix_tokens=0
+    )
+    square = utils.get_2d_sine_cosine_positional_embedding(
+        embed_dim=16, grid_size=4, num_prefix_tokens=0
+    )
+    # Every patch has the same embedding as the patch at the same position in a larger
+    # square grid.
+    expected = square.reshape(4, 4, 16)[:height, :width]
+    assert (emb.reshape(height, width, 16) == expected).all()
+
+
 def test_get_2d_sine_cosine_positional_embedding__backwards_compatible() -> None:
     embed_dim, grid_size = 16, 4
     with_cls = utils.get_2d_sine_cosine_positional_embedding(
