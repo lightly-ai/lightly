@@ -112,4 +112,14 @@ class PIRLTransform(MultiViewTransform):
             transform=T.Compose(transforms),
         )
 
-        super().__init__([no_augment, jigsaw])
+        # Jigsaw expects an image of size img_size x img_size.
+        augment = T.Compose(
+            [
+                T.RandomResizedCrop(
+                    size=(input_size_, input_size_), scale=(min_scale, 1.0)
+                ),
+                jigsaw,
+            ]
+        )
+
+        super().__init__([no_augment, augment])
